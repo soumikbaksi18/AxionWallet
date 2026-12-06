@@ -77,9 +77,12 @@ type Lookup = {
   };
   scoring?: Scoring | null;
   events?: AgentEvent[];
+  history?: { syncing: boolean };
 };
 
 type Failure = { kind: "not-found" | "invalid" | "offline" | "error"; name: string; message: string };
+
+const DEMO_AGENT = "trader.demo-mlntsp.axion.eth";
 
 const EXPLORERS: Record<number, string> = { 1: "https://etherscan.io", 11155111: "https://sepolia.etherscan.io" };
 const CHAINS: Record<number, string> = { 1: "Ethereum", 11155111: "Sepolia", 31337: "local chain" };
@@ -187,6 +190,15 @@ export default function VerifyPage() {
                     Resolve <Icon name="arrow-right" size={14} />
                   </button>
                 </form>
+                <Link className="mt-4 inline-block text-[13px] underline underline-offset-4" href={`/verify?name=${DEMO_AGENT}`}
+                  onClick={(event) => {
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    void resolve(DEMO_AGENT);
+                  }}
+                >
+                  Open the Sepolia demo agent
+                </Link>
               </div>
               <div className="relative grid place-items-center">
                 <Prism size={170} />
@@ -424,7 +436,7 @@ function Result({ r, onResolve }: { r: Lookup; onResolve: (name: string) => void
             <Icon name="scale" size={15} className="text-white/50" /> On-chain actions
           </p>
           <span className="mono text-[11.5px] text-white/45">
-            {events.length ? `latest ${events.length}` : "none yet"} · events of the account
+            {r.history?.syncing ? "indexing · " : ""}{events.length ? `latest ${events.length}` : "none indexed"}
           </span>
         </div>
         {events.length ? (
@@ -470,7 +482,9 @@ function Result({ r, onResolve }: { r: Lookup; onResolve: (name: string) => void
           </div>
         ) : (
           <p className="p-5 text-[13.5px] leading-relaxed text-white/55">
-            This agent has not signed anything the account executed or rejected yet.
+            {r.history?.syncing
+              ? "The event indexer is still catching up. Refresh this lookup to check for receipts."
+              : "No executed or rejected actions for this agent have been indexed."}
           </p>
         )}
       </div>
