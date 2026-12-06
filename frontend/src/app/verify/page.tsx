@@ -53,7 +53,16 @@ type Lookup = {
   owner: string;
   kind: "agent" | "account" | "name" | "root";
   account?: AccountInfo | null;
-  fleet?: { name: string; node: string; status: "active" | "paused" | "revoked"; model: string | null; score: string | null }[];
+  fleet?: {
+    name: string;
+    node: string;
+    status: "active" | "paused" | "revoked";
+    model: string | null;
+    score: string | null;
+    /** 1 is the best: final score tier first, revoked agents last. */
+    rank?: number;
+    tier?: number | null;
+  }[];
   agent?: {
     parentName: string;
     parentIsAccountName: boolean;
@@ -66,6 +75,8 @@ type Lookup = {
     payTo: string | null;
     description: string | null;
     web: string | null;
+    mcp?: string | null;
+    a2a?: string | null;
     payIn: { raw: string; label: string | null } | null;
     accounts: { account: string; chainId: number; expiresAt: number | null; consented: boolean; isNameOwner: boolean }[];
     registry: { registry: string; agentId: string; holder: string | null; nameConfirms: boolean; entryNamesIt: boolean; verified: boolean } | null;
@@ -287,7 +298,7 @@ function Result({ r, onResolve }: { r: Lookup; onResolve: (name: string) => void
           ) : null}
           {r.fleet && r.fleet.length > 0 ? (
             <div className="mt-6 max-w-[640px]">
-              <p className="text-[12px] uppercase tracking-[0.14em] text-white/40">Agents under this name</p>
+              <p className="text-[12px] uppercase tracking-[0.14em] text-white/40">Agents under this name, best first</p>
               {r.fleet.map((f) => (
                 <button
                   key={f.node}
@@ -295,11 +306,14 @@ function Result({ r, onResolve }: { r: Lookup; onResolve: (name: string) => void
                   className="mt-2 flex w-full items-center justify-between gap-4 border-t border-white/[0.05] pt-3 text-left text-[12.5px] hover:text-white"
                   onClick={() => onResolve(f.name)}
                 >
-                  <span className="mono min-w-0 truncate text-white/85">{f.name}</span>
+                  <span className="mono min-w-0 truncate text-white/85">
+                    {f.rank ? <span className="mr-2 text-white/40">#{f.rank}</span> : null}
+                    {f.name}
+                  </span>
                   <span className={`shrink-0 ${f.status === "active" ? "text-white/70" : "text-[#ff8aa6]"}`}>
                     {f.status}
                     {f.model ? ` · ${f.model}` : ""}
-                    {f.score ? ` · score ${f.score}` : ""}
+                    {` · ${f.tier === 2 ? "high" : f.tier === 1 ? "fair" : f.tier === 0 ? "low" : "no final"} score`}
                   </span>
                 </button>
               ))}
@@ -363,6 +377,8 @@ function Result({ r, onResolve }: { r: Lookup; onResolve: (name: string) => void
             accent={!!a.registry && !a.registry.verified}
             href={a.registry && explorer ? `${explorer}/nft/${a.registry.registry}/${a.registry.agentId}` : undefined}
           />
+          <KV k="MCP server" v={a.mcp ?? "not published"} href={a.mcp ?? undefined} />
+          <KV k="A2A agent card" v={a.a2a ?? "not published"} href={a.a2a ?? undefined} />
           {a.accounts.length === 0 ? (
             <KV k="Operates" v="no account listed" />
           ) : (

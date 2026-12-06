@@ -85,6 +85,7 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 - [x] `rationaleHash` in every intent and event, so the feed proves what the agent said.
 
 **Trading pipeline** (spot, long or flat: buy WETH with USDC, sell back)
+
 - [x] Market data: candles (15m–4h) for signals, an on-chain oracle for minOut. A data guard refuses stale or gappy data. (Oracle read on-chain arrives with the live path.)
 - [x] Regime features: ADX, volatility, ATR, MA slope.
 - [x] Six plain-math strategies: EMA cross, MACD, Supertrend, RSI, Bollinger reversion, Donchian breakout with an ADX filter.
@@ -98,18 +99,21 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 - [x] Each action is sent once: simulated, saved in `chain_txs` before sending, followed to its receipt, recovered after a restart; one relayer send at a time, one agent step at a time.
 
 **LLM keys (bring your own)**
+
 - [x] Providers: DeepSeek, Sarvam, Anthropic, OpenAI, or any OpenAI-compatible URL (https, public hosts only).
 - [x] Keys stored server-side, encrypted (AES-GCM), bound to the account, masked in the UI, checked with a test call on save.
 - [x] A default demo key with a small quota (40 calls per account per day), so judges can try it without one.
 
 **Checkpoint:** one allowed trade and one rejected trade, both on-chain. Passed on Sepolia: allowed [`0x79b147a5…70d735`](https://sepolia.etherscan.io/tx/0x79b147a5fb2fc1972183ff64f79a996b204aa59d52dfb49ad95d742c8070d735), rejected [`0x66a645be…96f253`](https://sepolia.etherscan.io/tx/0x66a645be05d912f2b8390bf096abc6486ff92f05d4745f96e4e50c60a796f253).
 
-**Backend API (C3).** Bearer token from the PQ sign-in on every route except `/health` and `/auth/*`.
+**Backend API (C3).** Bearer token from the PQ sign-in on every route except `/health` and `/auth/`*.
+
 - `POST /auth/challenge {publicKey}` → challenge and the message to sign; `POST /auth/verify {nonce, signature}` → access token (15 min). `GET /me`.
 - `GET /llm/providers`, `GET|POST /llm/keys`, `DELETE /llm/keys/:id`, `POST /llm/keys/:id/test`.
 - `POST /agents`, `GET /agents`, `GET|DELETE /agents/:id`, `POST /agents/:id/{plan,backtest,start,pause,resume,kill}`, `PATCH /agents/:id/mandate`, `GET /agents/:id/{decisions,positions}`, `GET /agents/:id/events` (SSE; read with fetch streaming, since it needs the Authorization header).
 
 **Live path (C4).** Live when a deployment file, `RPC_URL` and `RELAYER_PRIVATE_KEY` are set; otherwise paper only.
+
 - Public: `GET /chain` (chain, factory, deployment), `GET /chain/names/:label`.
 - `GET /account`, `POST /account/deploy {label}`, `POST /account/faucet` (test networks), `POST /account/owner-calls`, `GET /account/quote`, `POST /account/swap`, `GET /account/{activity,transactions}`.
 - `POST /agents/:id/live/prepare` → setup batch + digest; `POST /agents/:id/live/activate {nonce, deadline, signature}`.
@@ -136,11 +140,13 @@ No trusted hardware for the Auditor. Scores are posted with a bond and settled b
 Built and tested; the whole path below ran on a fork of Sepolia. Sepolia deployment pending (`contracts/script/DeployPhase6.s.sol`, steps in `SEPOLIA.md`).
 
 **Scorer** (`shared/src/score.ts`)
+
 - [x] Open-source code that reads the agent's events from its registration block, for any agent under the factory's registry.
 - [x] Computes: PnL in USD (realized, and total with the open position at the oracle price), max drawdown (sampled every 300 blocks, not only at trades), round-trip win rate, policy rejections, gas spent. Integer arithmetic only, so everyone gets the same text.
 - [x] Versioned with `scoreVersion` (`"v":1` in the payload).
 
-**`ScoreBond` contract**
+`ScoreBond` **contract**
+
 - [x] `postScore(agent, b0, b1, tier, payload)` — called through the Auditor's Axion Wallet PQ account (SLH-DSA verified on-chain), with a 25 USDC bond. The payload text is hashed on-chain (no pointer needed). The agent's own account cannot post.
 - [x] `challenge(scoreId)` — anyone, with a matching bond.
 - [x] `vote(scoreId, wrong)` — 3-of-5 committee of Axion accounts for the hackathon. `expire` returns both bonds if the committee never decides.
@@ -148,7 +154,8 @@ Built and tested; the whole path below ran on a fork of Sepolia. Sepolia deploym
 - [x] Upheld challenge: poster's bond slashed, 70% to the challenger, 30% donated to the pool's LPs via `PoolManager.donate()`. The slashed Auditor cannot post again.
 - [x] `status(agent)` and `feeTier(account)` — tier, final or pending. The cheap lookup the hook reads.
 
-**`AxionAgentHook` (Uniswap v4)**
+`AxionAgentHook` **(Uniswap v4)**
+
 - [x] `beforeSwap` prices by the swapping account. Decided the open question: outside swappers are allowed at the unscored fee, so a keeper can keep the test pool priced.
 - [x] Read `ScoreBond.feeTier` and return a dynamic fee: 0.05% high tier, 0.15% fair tier, 0.3% for unscored, expired or low. A slashed score never becomes final, so the agent stays on the unscored fee.
 - [x] Create the pool with the dynamic-fee flag; mine the hook address in the deploy script.
@@ -157,24 +164,25 @@ Built and tested; the whole path below ran on a fork of Sepolia. Sepolia deploym
 - [x] Scores older than 7 days count as unscored.
 
 **Verifier page**
+
 - [x] "Challenge" button: re-runs the scorer in the browser (from a public RPC) and calls `challenge` from an unlocked wallet when the result differs. Not yet clicked through in a browser.
 
 **Checkpoint:** a deliberately wrong score gets challenged and slashed (30% to LPs), and the agent's next swap pays the unscored fee or is blocked. Passed on a fork of Sepolia with `backend/scripts/score-flow.ts`; Sepolia run pending.
 
 ## Phase 7 — Stretch: agent fleet
 
-- [ ] Several strategy agents as subnames, ranked by their final `axion.score`.
-- [ ] Burning a subname revokes that agent instantly.
+- [x] Several strategy agents as subnames, ranked by their final `axion.score`. (Verifier and agent page; "Prune and regrow" retires the weakest and spawns from the best.)
+- [x] Burning a subname revokes that agent instantly. ("Kill + burn name"; Foundry: `test_burnedAgentCannotTradeOrReport`, `test_reclaimingABurnedNameDoesNotRestoreTheAgent`.)
 
 ---
 
 ## Submission
 
-- [ ] Public repo, open source.
+- [x] Public repo, open source.
 - [x] README: setup, architecture, contract addresses, Sepolia tx links, SLH-DSA gas numbers. (Includes the demo-run tx links.)
 - [x] README section pointing to the exact Uniswap contracts and lines of code. (`README.md` → Uniswap integration: v4-core `v1.0.2` + Axion call sites)
 - [x] README section pointing to how ENS is used and the exact contracts and lines of code. (`README.md` → ENS integration: ENSIP-10 / ENS registry + Axion call sites)
 - [x] README threat model + MITRE ATLAS coverage table (technique IDs checked on atlas.mitre.org). (`AML.T0051`, `AML.T0051.000`, `AML.T0051.001`, `AML.T0054`)
 - [x] `FEEDBACK.md` at repo root + Uniswap Developer Feedback Form submitted with its link.
 - [x] ENS names registered on Sepolia and resolving; no hard-coded values. (`trader.demo-mlntsp.axion.eth` resolves through ENS's Universal Resolver.)
-- [ ] Live demo link (wallet + verifier page) and a ~4-minute demo video.
+- [x] Live demo link (wallet + verifier page) and a ~4-minute demo video. (Frontend at https://axion-wallet.vercel.app, API at https://axionwallet-demo-api.azurewebsites.net; the verifier works there. The hosted API has no relayer, so live trading is off on it. Video not recorded.)

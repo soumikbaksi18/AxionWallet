@@ -118,19 +118,45 @@ export type RegistrationFile = {
   type: string;
   name: string;
   description: string;
-  services: { name: string; endpoint: string }[];
+  services: { name: string; endpoint: string; version?: string }[];
   active: boolean;
 };
 
 /** The agent's ERC-8004 registration file. Its ENS service is the claim ENSIP-25 checks. */
-export function registrationFile(p: { ensName: string; description: string; web?: string }): RegistrationFile {
+export function registrationFile(p: {
+  ensName: string;
+  description: string;
+  web?: string;
+  mcp?: string;
+  a2a?: string;
+}): RegistrationFile {
   return {
     type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
     name: p.ensName,
     description: p.description,
-    services: [{ name: "ENS", endpoint: p.ensName }, ...(p.web ? [{ name: "web", endpoint: p.web }] : [])],
+    services: [
+      { name: "ENS", endpoint: p.ensName },
+      ...(p.web ? [{ name: "web", endpoint: p.web }] : []),
+      ...(p.mcp ? [{ name: "MCP", endpoint: p.mcp, version: MCP_VERSION }] : []),
+      ...(p.a2a ? [{ name: "A2A", endpoint: p.a2a, version: A2A_VERSION }] : []),
+    ],
     active: true,
   };
+}
+
+/** The MCP revision the agent's server speaks (Streamable HTTP, one JSON response per request). */
+export const MCP_VERSION = "2025-06-18";
+/** The A2A protocol version of the agent's Agent Card and JSON-RPC binding. */
+export const A2A_VERSION = "1.0";
+
+/**
+ * Where an agent can be reached by other agents, under a public API base URL: its MCP server,
+ * and its A2A Agent Card (whose `supportedInterfaces` names the JSON-RPC endpoint).
+ */
+export function agentEndpoints(apiBase: string, agentName: string): { mcp: string; a2a: string } {
+  const base = apiBase.replace(/\/$/, "");
+  const name = encodeURIComponent(agentName);
+  return { mcp: `${base}/agents/${name}/mcp`, a2a: `${base}/agents/${name}/.well-known/agent-card.json` };
 }
 
 /** Kept on-chain as a data URI, so the entry does not depend on any server staying up. */
@@ -187,6 +213,10 @@ export type AgentProfile = {
   context?: AgentContext;
   /** Public page for the agent (`agent-endpoint[web]`). */
   web?: string;
+  /** Its MCP server (`agent-endpoint[mcp]`). */
+  mcp?: string;
+  /** Its A2A Agent Card (`agent-endpoint[a2a]`). */
+  a2a?: string;
   /** Tokens it prefers to be paid in, most preferred chain first for the same asset. */
   payIn?: { chainId: number; token?: Address }[];
   /** Its ERC-8004 entry: confirmed from the name's side by `agent-registration[..][..]`. */
@@ -205,6 +235,8 @@ export function profileCalls(resolver: Address, node: Hex, p: AgentProfile): Cal
   if (p.description) calls.push(call("setText", AGENT_KEYS.description, p.description));
   if (p.context) calls.push(call("setText", AGENT_KEYS.context, JSON.stringify(p.context)));
   if (p.web) calls.push(call("setText", AGENT_KEYS.endpoint("web"), p.web));
+  if (p.mcp) calls.push(call("setText", AGENT_KEYS.endpoint("mcp"), p.mcp));
+  if (p.a2a) calls.push(call("setText", AGENT_KEYS.endpoint("a2a"), p.a2a));
   if (p.payIn?.length) {
     calls.push(call("setData", AGENT_KEYS.paymentPreference, concatHex(p.payIn.map((a) => erc7930(a.chainId, a.token)))));
   }

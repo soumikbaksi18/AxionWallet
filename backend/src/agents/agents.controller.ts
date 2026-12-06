@@ -118,8 +118,17 @@ const recordChangeSchema = z
   .object({
     status: z.enum(['active', 'paused', 'revoked']).optional(),
     config: mandateSchema.optional(),
+    endpoints: z.boolean().optional(),
+    burn: z.boolean().optional(),
   })
-  .refine((c) => c.status || c.config, 'nothing to change');
+  .refine(
+    (c) => c.status || c.config || c.endpoints,
+    'nothing to change',
+  )
+  .refine(
+    (c) => !c.burn || c.status === 'revoked',
+    'burning a name also revokes the agent',
+  );
 const applyRecordsSchema = z.object({
   change: recordChangeSchema,
   ...signedSchema.shape,

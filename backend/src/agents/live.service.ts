@@ -10,7 +10,10 @@ import {
 } from '@nestjs/common';
 import {
   accountAbi,
+  agentEndpoints,
   agentNodeOf,
+  burnAgentCalls,
+  profileCalls,
   agentSetupCalls,
   type AgentStatus,
   type Call,
@@ -72,6 +75,10 @@ const SIGN_WINDOW_S = 15 * 60;
 export type RecordChangeInput = {
   status?: AgentStatus;
   config?: Partial<AgentConfig>;
+  /** (Re)publish the agent's web, MCP and A2A endpoints in ENS. */
+  endpoints?: boolean;
+  /** With status `revoked`: also burn the agent's subname. */
+  burn?: boolean;
 };
 
 export type SignedBatch = { nonce: string; deadline: string; signature: Hex };
@@ -223,7 +230,11 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
   /** The batch for a status or mandate change of a live agent, for the owner to sign. */
   async prepareRecords(owner: Owner, id: string, change: RecordChangeInput) {
     const agent = await this.liveAgent(owner, id);
-    const calls = this.recordCalls(agent, change);
+    const calls = this.recordCalls(
+      agent,
+      change,
+      await this.target(owner, agent),
+    );
     return { ...(await this.batch(owner, calls)), change };
   }
 
@@ -239,7 +250,11 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
   ) {
     return this.trader.lock.run(id, async () => {
       const agent = await this.liveAgent(owner, id);
-      const calls = this.recordCalls(agent, change);
+      const calls = this.recordCalls(
+        agent,
+        change,
+        await this.target(owner, agent),
+      );
       const now = Date.now();
       let state = structuredClone(agent.state);
 
@@ -249,6 +264,8 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
 
       let config = agent.config;
       const notes: string[] = [];
+      if (change.endpoints) notes.push('endpoints published in ENS');
+      if (change.burn) notes.push('name burned');
       if (change.config) {
         config = { ...agent.config, ...change.config };
         const delta = config.allocationUsd - agent.config.allocationUsd;
@@ -460,15 +477,33 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /**
+   * The web app published in `agent-endpoint[web]`: PUBLIC_WEB_URL, else the sign-in host. A
+   * local host is never published, since nobody else could open it.
+   */
+  private publicWebUrl(): string | undefined {
+    const explicit = this.config.get('PUBLIC_WEB_URL', { infer: true });
+    return publicUrl(
+      explicit ?? `https://${this.config.get('AUTH_DOMAIN', { infer: true })}`,
+    );
+  }
+
+  /** The profile's public links: the agent's page, its MCP server and its A2A Agent Card. */
+  private endpoints(agentName: string) {
+    const web = this.publicWebUrl();
+    const api = publicUrl(this.config.get('PUBLIC_API_URL', { infer: true }));
+    return {
+      web: web ? `${web}/verify?name=${agentName}` : undefined,
+      ...(api ? agentEndpoints(api, agentName) : {}),
+    };
+  }
+
   private profileText(t: { agentName: string }) {
     const parentName = t.agentName.slice(t.agentName.indexOf('.') + 1);
-    // The web app's host. A local one is not published: nobody else could open it.
-    const host = this.config.get('AUTH_DOMAIN', { infer: true });
-    const isPublic = !/^(localhost|127\.|\[::1\])/.test(host);
     return {
       parentName,
       description: `Trading agent of ${parentName}. Swaps USDC and WETH on Uniswap v4 within the limits in axion.policy, enforced on-chain by its account.`,
-      web: isPublic ? `https://${host}/verify?name=${t.agentName}` : undefined,
+      ...this.endpoints(t.agentName),
     };
   }
 
@@ -493,14 +528,20 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     };
     try {
       if (!agent.registryId) {
-        const { description, web } = this.profileText(t);
+        const { description, web, mcp, a2a } = this.profileText(t);
         const sent = await this.chain.send(meta, {
           address: registry,
           abi: identityRegistryAbi,
           functionName: 'register',
           args: [
             registrationUri(
-              registrationFile({ ensName: t.agentName, description, web }),
+              registrationFile({
+                ensName: t.agentName,
+                description,
+                web,
+                mcp,
+                a2a,
+              }),
             ),
           ],
         });
@@ -579,7 +620,7 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     consent?: ConsentInput,
   ): Promise<Call[]> {
     const { deployment: d } = this.chain.require();
-    const { parentName, description, web } = this.profileText(t);
+    const { parentName, description, web, mcp, a2a } = this.profileText(t);
     const registry = IDENTITY_REGISTRY[d.chainId];
     const registration =
       registry && agent.registryId
@@ -613,6 +654,8 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
             },
           },
           web,
+          mcp,
+          a2a,
           payIn: [{ chainId: d.chainId, token: d.usdc }],
           registration,
           consent: this.consent(owner, t, consent),
@@ -621,7 +664,11 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private recordCalls(agent: AgentRow, change: RecordChangeInput): Call[] {
+  private recordCalls(
+    agent: AgentRow,
+    change: RecordChangeInput,
+    { parentNode, agentName }: { parentNode: Hex; agentName: string },
+  ): Call[] {
     const { deployment: d } = this.chain.require();
     const node = agent.agentNode as Hex;
     const calls: Call[] = [];
@@ -639,7 +686,30 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
         ),
       );
     }
-    if (change.status) calls.push(statusCall(d.resolver, node, change.status));
+    if (change.endpoints) {
+      const { web, mcp, a2a } = this.endpoints(agentName);
+      if (!web && !mcp && !a2a)
+        throw new UnprocessableEntityException(
+          'This server has no public URL to publish: set PUBLIC_WEB_URL or PUBLIC_API_URL',
+        );
+      calls.push(...profileCalls(d.resolver, node, { web, mcp, a2a }));
+    }
+    if (change.burn) {
+      if (change.status !== 'revoked')
+        throw new UnprocessableEntityException(
+          'Burning a name also revokes the agent',
+        );
+      calls.push(
+        ...burnAgentCalls({
+          ens: d.ens,
+          resolver: d.resolver,
+          parentNode,
+          label: agent.ensLabel,
+          agentNode: node,
+        }),
+      );
+    } else if (change.status)
+      calls.push(statusCall(d.resolver, node, change.status));
     if (!calls.length)
       throw new UnprocessableEntityException('Nothing to change');
     return calls;
@@ -723,4 +793,17 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
       data: { status: agent.status, mode: agent.mode, state: agent.state },
     });
   }
+}
+
+/** `url` without a trailing slash, or undefined when it is missing, invalid or local. */
+function publicUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  let host: string;
+  try {
+    host = new URL(url).host;
+  } catch {
+    return undefined;
+  }
+  if (/^(localhost|127\.|\[::1\])/.test(host)) return undefined;
+  return url.replace(/\/$/, '');
 }

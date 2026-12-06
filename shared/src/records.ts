@@ -79,6 +79,29 @@ export function policyCall(resolver: Address, agentNode: Hex, mandate: Mandate):
   return setData(resolver, agentNode, ENS_KEYS.policy, encodeMandate(mandate));
 }
 
+/**
+ * Burns an agent's subname, the strongest way to retire it. Records are kept per writer, so
+ * the agent is first marked revoked and its key wiped while the account still owns the name:
+ * if the name were ever claimed again, those old records could not bring the agent back. Then
+ * the name goes to the zero address, so no record under it is served any more and the
+ * account, which reads the agent's key from the name, rejects anything the agent signs.
+ */
+export function burnAgentCalls(r: { ens: Address; resolver: Address; parentNode: Hex; label: string; agentNode: Hex }): Call[] {
+  return [
+    statusCall(r.resolver, r.agentNode, "revoked"),
+    setData(r.resolver, r.agentNode, ENS_KEYS.pqKey, "0x"),
+    {
+      target: r.ens,
+      value: 0n,
+      data: encodeFunctionData({
+        abi: ensRegistryAbi,
+        functionName: "setSubnodeOwner",
+        args: [r.parentNode, keccak256(stringToBytes(r.label)), "0x0000000000000000000000000000000000000000"],
+      }),
+    },
+  ];
+}
+
 /** JSON form of a call (bigint value as a decimal string), for the API. */
 export type CallJson = { target: Address; value: string; data: Hex };
 export const callToJson = (c: Call): CallJson => ({ ...c, value: c.value.toString() });

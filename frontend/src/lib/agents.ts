@@ -24,7 +24,14 @@ export const DEFAULT_CONFIG = (now: number): AgentConfig => ({
   maxActionsPerHour: 6,
 });
 
-export type RecordChange = { status?: "active" | "paused" | "revoked"; config?: Partial<AgentConfig> };
+export type RecordChange = {
+  status?: "active" | "paused" | "revoked";
+  config?: Partial<AgentConfig>;
+  /** (Re)publish the agent's web, MCP and A2A endpoints in ENS. Live agents only. */
+  endpoints?: boolean;
+  /** With status "revoked": also burn the agent's subname. Live agents only. */
+  burn?: boolean;
+};
 
 async function signed<T>(
   agent: Agent,

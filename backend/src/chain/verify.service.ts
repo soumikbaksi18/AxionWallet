@@ -233,7 +233,7 @@ export class VerifyService {
         args: [node, key],
       });
 
-    const [payTo, description, contextRaw, web, payRaw, listed] =
+    const [payTo, description, contextRaw, web, mcp, a2a, payRaw, listed] =
       await Promise.all([
         client.readContract({
           ...resolver,
@@ -243,6 +243,8 @@ export class VerifyService {
         text(AGENT_KEYS.description),
         text(AGENT_KEYS.context),
         text(AGENT_KEYS.endpoint('web')),
+        text(AGENT_KEYS.endpoint('mcp')),
+        text(AGENT_KEYS.endpoint('a2a')),
         data(AGENT_KEYS.paymentPreference),
         data(AGENT_KEYS.accounts(d.chainId)),
       ]);
@@ -304,6 +306,9 @@ export class VerifyService {
       payTo: payTo === zeroAddress ? null : payTo,
       description: description || null,
       web: web || null,
+      /** ENSIP-26 endpoints other agents use: an MCP server and an A2A Agent Card. */
+      mcp: mcp || null,
+      a2a: a2a || null,
       payIn:
         payRaw === '0x'
           ? null
@@ -398,7 +403,7 @@ export class VerifyService {
         };
       }),
     );
-    return found.filter((a) => a !== null);
+    return rankFleet(found.filter((a) => a !== null));
   }
 
   private async account(address: Address) {
@@ -493,4 +498,37 @@ export class VerifyService {
         };
       });
   }
+}
+
+const STATUS_RANK = { active: 0, paused: 1, revoked: 2 } as const;
+
+/** The final score's tier (0 low, 1 fair, 2 high), or -1 for an agent with no final score. */
+export function scoreTier(score: string | null): number {
+  if (!score) return -1;
+  try {
+    const tier = (JSON.parse(score) as { tier?: unknown }).tier;
+    return typeof tier === 'number' ? tier : -1;
+  } catch {
+    return -1;
+  }
+}
+
+/**
+ * The fleet, best first: revoked agents last whatever their score, then a higher final score
+ * tier first, then active before paused, then by name. Each entry gets its rank, so the
+ * weakest living agent is the last one before the revoked ones.
+ */
+export function rankFleet<
+  T extends { name: string; status: keyof typeof STATUS_RANK; score: string | null },
+>(fleet: T[]): (T & { rank: number; tier: number | null })[] {
+  return fleet
+    .map((a) => ({ ...a, tier: scoreTier(a.score) }))
+    .sort(
+      (a, b) =>
+        Number(a.status === 'revoked') - Number(b.status === 'revoked') ||
+        b.tier - a.tier ||
+        STATUS_RANK[a.status] - STATUS_RANK[b.status] ||
+        a.name.localeCompare(b.name),
+    )
+    .map((a, i) => ({ ...a, rank: i + 1, tier: a.tier < 0 ? null : a.tier }));
 }

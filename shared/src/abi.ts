@@ -73,6 +73,7 @@ export const ensRegistryAbi = parseAbi([
   "function owner(bytes32 node) view returns (address)",
   "function resolver(bytes32 node) view returns (address)",
   "function setSubnodeRecord(bytes32 node, bytes32 label, address owner, address resolver, uint64 ttl)",
+  "function setSubnodeOwner(bytes32 node, bytes32 label, address owner) returns (bytes32)",
 ]);
 
 export const oracleAbi = parseAbi([
