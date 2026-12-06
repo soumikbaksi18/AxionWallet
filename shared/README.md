@@ -1,6 +1,6 @@
 # @axion/shared
 
-The Axion protocol in one place. The backend and frontend import it; the Solidity contracts mirror it, and their tests check signatures it produces.
+The Axion protocol in one place. The backend and frontend import it; the Solidity contracts mirror it, and `contracts/test/SharedCompat.t.sol` checks they agree byte for byte.
 
 | Module | What it defines |
 |---|---|
@@ -10,6 +10,7 @@ The Axion protocol in one place. The backend and frontend import it; the Solidit
 | `policy` | Reject codes (same numbering as the contract), ATLAS mapping, the check order, ledger updates |
 | `ens` | Record keys, who may write each one, names and nodes |
 | `account` | CREATE2 address of an account from its PQ public key |
+| `operations` | Owner call batches and agent reports (`axion.lastAction`, self-pause) |
 | `auth` | Sign-in challenge signed with SLH-DSA |
 | `uniswap` | v4 PoolKey and PoolId |
 

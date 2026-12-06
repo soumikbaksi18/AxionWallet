@@ -7,3 +7,4 @@ export * from "./uniswap.js";
 export * from "./ens.js";
 export * from "./account.js";
 export * from "./auth.js";
+export * from "./operations.js";
