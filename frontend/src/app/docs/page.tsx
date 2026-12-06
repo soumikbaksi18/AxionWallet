@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AxionLogo } from "@/components/brand/axion-mark";
 import { Icon } from "@/components/ui/icon";
-import { chapters, DEMO_AGENT, DEMO_LINK, REPOSITORY, sepolia } from "./chapters";
+import { chapters, DEMO_AGENTS, REPOSITORY, sepolia, verifyLink } from "./chapters";
 import styles from "./docs.module.css";
 
 export const metadata: Metadata = {
@@ -56,12 +56,17 @@ export default function DocsPage() {
                   <Icon name="globe" size={16} />
                   <h2 id="demo-title" className="text-sm font-medium">Sepolia demo</h2>
                 </div>
-                <Link href={DEMO_LINK} className={`${styles.demoLink} mt-2 flex min-h-11 items-center justify-between gap-2 rounded-sm`}>
-                  <span className="mono min-w-0 break-all text-xs sm:text-sm">{DEMO_AGENT}</span>
-                  <Icon name="arrow-up-right" size={15} className="shrink-0" />
-                </Link>
+                {DEMO_AGENTS.map(({ name, note }) => (
+                  <Link key={name} href={verifyLink(name)} className={`${styles.demoLink} mt-2 flex min-h-11 items-center justify-between gap-2 rounded-sm`}>
+                    <span className="min-w-0">
+                      <span className="mono block break-all text-xs sm:text-sm">{name}</span>
+                      <span className="block text-xs text-white/65">{note}</span>
+                    </span>
+                    <Icon name="arrow-up-right" size={15} className="shrink-0" />
+                  </Link>
+                ))}
                 <p className="mt-2 text-sm leading-relaxed text-white/65">
-                  Read the mandate and follow the swap and rejection receipts. Chain ID {sepolia.chainId}.
+                  Both read Sepolia live, chain ID {sepolia.chainId}. No sign-in needed.
                 </p>
               </aside>
             </div>

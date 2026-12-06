@@ -7,11 +7,22 @@ import styles from "./docs.module.css";
 export { sepolia };
 
 export const REPOSITORY = "https://github.com/soumikbaksi18/AxionWallet";
-export const DEMO_AGENT = "trader.demo-mlntsp.axion.eth";
-export const DEMO_LINK = `/verify?name=${DEMO_AGENT}`;
+
+/** Agent with the ENSIP-25, 26, 28 and 31 identity records and ERC-8004 entry #12066. */
+export const IDENTITY_AGENT = "trader.test.axion.eth";
+/** Agent with a final ScoreBond score, so the hook charges it 0.15%. */
+export const SCORED_AGENT = "trader.trader-o4rkua.axion.eth";
+export const verifyLink = (name: string) => `/verify?name=${name}`;
+
+export const DEMO_AGENTS = [
+  { name: IDENTITY_AGENT, note: "Identity records, ERC-8004 entry #12066" },
+  { name: SCORED_AGENT, note: "Final score, fair tier, pays 0.15% per swap" },
+] as const;
 
 const API_ORIGIN = "https://axionwallet-demo-api.azurewebsites.net";
 const EXPLORER = "https://sepolia.etherscan.io";
+const IDENTITY_ACCOUNT = "0x6946Fd27658535Fad94c1715f6e1d69D60ceE280";
+const ERC8004_ENTRY = 12066;
 
 const contracts = [
   ["AxionAccount implementation", sepolia.implementation],
@@ -28,11 +39,28 @@ const contracts = [
   ["Test WETH", sepolia.weth],
 ] as const;
 
-const receipts = [
+/** The score run on Sepolia (backend/scripts/score-flow.ts). Fee is the `fee` field of Uniswap's `Swap` event. */
+const scoreRun: readonly { step: string; hashes: readonly string[]; fee?: string }[] = [
+  { step: `Agent ${SCORED_AGENT} goes live with the hooked pool in its mandate`, hashes: ["0xe7e31623aa782fd5b712fecaa6f19d089fbc7342e9532e98fabfb22d73849b6b"] },
+  { step: "Agent trade before any score", hashes: ["0xc974f9d725f39835663f9f535cdff3d07257105c7cc9c2883ecf378ae4a49dc9"], fee: "3000 (0.30%)" },
+  { step: "An Auditor posts a deliberately wrong score (tier high) with a 25 USDC bond", hashes: ["0xcedbd9a6cc78aaf6d0e9d3c08f1c565b544e35eaf131e8514b8d40dc8a7d89f3"] },
+  { step: "A challenger re-runs the scorer (tier low) and challenges with a matching bond", hashes: ["0xdc12c742320a7c2ddabe47916a40010d8c3d94973b080144eae7d02b1bb7d19a"] },
+  { step: "Committee votes “wrong”, 1 and 2 of 3", hashes: ["0xbfb944f6ea73cff4dff4a641879c4d89fb55a41414eb95d8a25c7b5eabc2a8fd", "0x53623acbd476cf37a8ce9f20154c000b9392025faf5b6128119a71acf2963e0a"] },
+  { step: "Third vote: the Auditor is slashed, 17.5 USDC to the challenger, 7.5 USDC donated to LPs via PoolManager.donate", hashes: ["0x99d6b170c78c7debf113534ed6a571730454c277f83473c156f3328c5be45d25"] },
+  { step: "Agent trade after the slash", hashes: ["0xb58fc30abcea51f115f7e37f083ffed74ad9d3859a1465b61faf71a4ff19c3d3"], fee: "3000 (0.30%)" },
+  { step: "Another Axion account posts the honest score (tier fair)", hashes: ["0xfbe6fb0f43cff937fdaf0d1d8c67d2f8cb3ab829cd3292b7ce9ff5727da3c288"] },
+  { step: "No challenge within the hour: finalized, bond returned, written to axion.score in ENS", hashes: ["0x9f60d79742ab90993f9de071d4a13c090d10cb9426ed5b7947ed1906cef78263"] },
+  { step: "Agent trade with a final score", hashes: ["0x3c15f0c42222042a6d00d90b936ef3d4505e6903ce0f4172e340f241f17e9e4b"], fee: "1500 (0.15%)" },
+];
+
+/** The pause run on Sepolia (backend/scripts/sepolia-flow.ts), in the legacy pool before the hook existed. */
+const pauseRun = [
   ["Executed", "Agent swap through the legacy v4 pool", "0x79b147a5fb2fc1972183ff64f79a996b204aa59d52dfb49ad95d742c8070d735"],
   ["Paused", "Owner updates axion.status in ENS", "0x0dbed32eb2961b9a0f5b8b5917a6c0f34d9a425d090c0c386874f1fd7514a227"],
   ["Rejected", "Follow-up intent returns STATUS_PAUSED", "0x66a645be05d912f2b8390bf096abc6486ff92f05d4745f96e4e50c60a796f253"],
 ] as const;
+
+const short = (hash: string) => `${hash.slice(0, 10)}…${hash.slice(-6)}`;
 
 function Source({ path, children }: { path: string; children: ReactNode }) {
   return <a href={`${REPOSITORY}/blob/main/${path}`}>{children}</a>;
@@ -90,8 +118,10 @@ export const chapters = [
         </p>
         <ol>
           <li>
-            <Link href={DEMO_LINK}>Open the public demo</Link> and inspect the agent’s name, status, permitted pool,
-            and account events. The verifier is available without sign-in.
+            Open the public verifier, which needs no sign-in. <Link href={verifyLink(IDENTITY_AGENT)}>{IDENTITY_AGENT}</Link>{" "}
+            shows an agent’s ENS identity records and its ERC-8004 entry, both checked against Sepolia.{" "}
+            <Link href={verifyLink(SCORED_AGENT)}>{SCORED_AGENT}</Link> shows an agent with a final audited score
+            and the lower swap fee it pays.
           </li>
           <li>
             <Link href="/create">Create or import a wallet</Link> on the web, or install it from the{" "}
@@ -171,10 +201,30 @@ export const chapters = [
           [<code key="score">axion.score</code>, "Finalized score", "ScoreBond"],
         ]} />
         <p>
-          New agent setup can also publish a web endpoint, ERC-8004 registry link, chain-scoped account consent,
-          and payment preferences using the relevant ENSIP formats. The verifier checks both sides of the registry
-          link and asks the listed Axion account to validate consent via ERC-1271. The historical demo predates
-          these profile records. See <Source path="README.md#ens-integration-where-to-look">ENS integration call sites</Source>.
+          Going live also writes identity records, so others can find, check and pay the agent. Each follows the
+          form its ENSIP defines (<Source path="shared/src/identity.ts">identity records</Source>).
+        </p>
+        <ReferenceTable caption="Identity records" columns={["Record", "Says", "Standard"]} rows={[
+          ["Address", "Paying the agent’s name pays the account it trades from", "ENSIP-1"],
+          [<code key="d">description</code>, "What the agent is", "ENSIP-26"],
+          [<code key="c">agent-context</code>, "Context for other agents", "ENSIP-26"],
+          [<code key="e">agent-endpoint[web]</code>, "Where its public page is", "ENSIP-26"],
+          [<code key="r">agent-registration[&lt;registry&gt;][&lt;id&gt;]</code>, "Confirms its entry in the ERC-8004 Identity Registry", "ENSIP-25"],
+          [<code key="a">accounts[&lt;chain&gt;]</code>, "The account it operates, with that account’s signed consent", "ENSIP-28"],
+          [<code key="p">payment-preference</code>, "The asset and chain it prefers to be paid in (USDC)", "ENSIP-31"],
+        ]} />
+        <p>
+          On Sepolia, <Link href={verifyLink(IDENTITY_AGENT)}>{IDENTITY_AGENT}</Link> carries these records. It is
+          entry #{ERC8004_ENTRY} in the ERC-8004 Identity Registry, owned by its Axion account{" "}
+          <a href={`${EXPLORER}/address/${IDENTITY_ACCOUNT}`}><code>{short(IDENTITY_ACCOUNT)}</code></a>. The verifier
+          checks the registry link both ways: the name confirms the entry, and the entry names the agent back. The
+          account consents through ERC-1271: the owner signs the ENSIP-28 message with SLH-DSA, and the verifier asks
+          the account itself whether that signature is valid.
+        </p>
+        <p>
+          A backend that serves the agent’s MCP server and A2A Agent Card also publishes them as{" "}
+          <code>agent-endpoint[mcp]</code> and <code>agent-endpoint[a2a]</code> (ENSIP-26). The hosted demo API does not
+          serve those routes yet. See <Source path="README.md#ens-integration-where-to-look">ENS integration call sites</Source>.
         </p>
       </>
     ),
@@ -234,8 +284,13 @@ export const chapters = [
         ]} />
         <p>
           The hook reads the standing of the swapping account from ScoreBond. Scores are valid for seven days.
-          The hook, ScoreBond, and its dynamic-fee pool are deployed on Sepolia. The README records the full
-          challenge and finalization flow as tested on a Sepolia fork. The older public demo used the fixed-fee pool.
+        </p>
+        <p>
+          The full path has run on Sepolia. <Link href={verifyLink(SCORED_AGENT)}>{SCORED_AGENT}</Link> paid 0.30%
+          before it had a score. A deliberately wrong score was challenged and slashed, and an honest score was
+          finalized and written to <code>axion.score</code> in ENS. The agent’s next swap paid 0.15%. Each fee is
+          the <code>fee</code> field of Uniswap’s own <code>Swap</code> event. See the{" "}
+          <a href="#score-run">score run receipts</a>.
         </p>
         <p>
           See the <Source path="shared/src/score.ts">scoring implementation</Source>,{" "}
@@ -286,7 +341,18 @@ export const chapters = [
           block <code>{sepolia.startBlock}</code>. Contract addresses below come from the{" "}
           <Source path="contracts/deployments/sepolia.json">deployment manifest</Source>.
         </p>
-        <ReferenceTable caption="Public demo receipts" columns={["Outcome", "Evidence"]} rows={receipts.map(([outcome, label, hash]) => [
+        <div id="score-run">
+          <ReferenceTable caption="Score run: wrong score slashed, honest score finalized, fee lowered" columns={["Step", "Transaction", "Swap fee"]} rows={scoreRun.map(({ step, hashes, fee }) => [
+            step,
+            <span key={hashes[0]}>
+              {hashes.map((hash, i) => (
+                <span key={hash}>{i > 0 && ", "}<a href={`${EXPLORER}/tx/${hash}`}><code>{short(hash)}</code></a></span>
+              ))}
+            </span>,
+            fee ? <code key="fee">fee {fee}</code> : "",
+          ])} />
+        </div>
+        <ReferenceTable caption="Pause run: an owner pauses the agent in ENS and its next trade is rejected" columns={["Outcome", "Evidence"]} rows={pauseRun.map(([outcome, label, hash]) => [
           outcome, <a key={hash} href={`${EXPLORER}/tx/${hash}`}>{label}</a>,
         ])} />
         <ReferenceTable caption="Deployment addresses" columns={["Contract or token", "Sepolia explorer"]} rows={contracts.map(([name, address]) => [
@@ -297,9 +363,9 @@ export const chapters = [
           ["Legacy fixed-fee pool, 30 bps", <code key="legacy">{sepolia.legacyPoolId}</code>],
         ]} />
         <p>
-          The public demo was a scripted run against the legacy pool. The{" "}
-          <Source path="SEPOLIA.md">Sepolia runbook</Source> covers ENS registration, deploy configuration, live
-          execution, and the separate ScoreBond flow.
+          The pause run used the legacy fixed-fee pool, before the hook was deployed. New agents trade in the
+          dynamic-fee pool. The <Source path="SEPOLIA.md">Sepolia runbook</Source> covers ENS registration, deploy
+          configuration, live execution, and the ScoreBond flow.
         </p>
       </>
     ),
@@ -310,32 +376,34 @@ export const chapters = [
     content: (
       <>
         <p>
-          Use Node.js 24 and Foundry. Run the commands from the repository root. The backend defaults to port
-          4000 and the frontend to port 3000.
+          You need Node.js and <a href="https://book.getfoundry.sh/">Foundry</a>. These are the same steps as the{" "}
+          <Source path="README.md#run-it-locally">README</Source>.
         </p>
-        <CodeSample label="Dependencies" command={`npm --prefix shared ci
-npm --prefix shared run build
-npm --prefix contracts ci
-npm --prefix backend ci
-npm --prefix frontend ci`} />
-        <p>Start Anvil in its own terminal, then deploy the local fixture from another terminal.</p>
-        <CodeSample label="Local chain" command="anvil --host 127.0.0.1 --port 8545 --chain-id 31337" />
-        <CodeSample label="Fixture deployment" command={`export LIVE_RPC_URL=http://127.0.0.1:8545
-sender=$(cast rpc --rpc-url "$LIVE_RPC_URL" eth_accounts | jq -er '.[0]')
-(cd contracts && forge script script/DeployLocal.s.sol \\
-  --rpc-url "$LIVE_RPC_URL" --broadcast --unlocked --sender "$sender")`} />
+        <p>1. Build the shared package. Everything else imports it.</p>
+        <CodeSample label="Shared package" command="cd shared && npm install && npm run build" />
+        <p>2. Start a local chain in its own terminal, then deploy the contracts from another.</p>
+        <CodeSample label="Local chain" command="anvil" />
+        <CodeSample label="Contracts" command={`cd contracts && npm install
+forge script script/DeployLocal.s.sol --rpc-url http://127.0.0.1:8545 \\
+  --broadcast --private-key <anvil key #0>`} />
         <p>
-          Create <code>backend/.env</code> from the <Source path="backend/.env.example">backend example</Source> if
-          it does not exist. Use <code>CHAIN_ID=31337</code> and <code>RPC_URL=http://127.0.0.1:8545</code>.
-          Set <code>RELAYER_PRIVATE_KEY</code> to Anvil’s first test-only key to enable live execution.
-          Start each service in its own terminal, then visit <code>http://localhost:3000</code>.
+          This writes the addresses to <code>contracts/deployments/31337.json</code>, which the backend reads.
         </p>
-        <CodeSample label="Backend" command="npm --prefix backend run start:dev" />
-        <CodeSample label="Frontend" command="npm --prefix frontend run dev" />
-        <CodeSample label="Tests" command={`npm --prefix shared test
-(cd contracts && forge test)
-npm --prefix backend test
-LIVE_RPC_URL=http://127.0.0.1:8545 npm --prefix backend run test:e2e`} />
+        <p>3. Start the backend.</p>
+        <CodeSample label="Backend" command={`cd backend && npm install
+cp .env.example .env
+npm run start:dev`} />
+        <p>
+          For live trading on the local chain, set <code>RPC_URL=http://127.0.0.1:8545</code> and{" "}
+          <code>RELAYER_PRIVATE_KEY=&lt;anvil key #0&gt;</code> in <code>backend/.env</code>. Without them, agents
+          trade on paper only. The backend listens on port 4000.
+        </p>
+        <p>4. Start the frontend, then open <code>http://localhost:3000</code>, create a wallet, and switch the agent on.</p>
+        <CodeSample label="Frontend" command={`cd frontend && npm install
+npm run dev`} />
+        <CodeSample label="Tests" command={`cd shared && npm test
+cd contracts && forge test
+cd backend && npm test`} />
         <p>
           For a remote backend, configure <code>NEXT_PUBLIC_API_URL</code> in the frontend and match{" "}
           <code>AUTH_DOMAIN</code> and <code>CORS_ORIGINS</code> on the backend. The{" "}
@@ -357,7 +425,7 @@ LIVE_RPC_URL=http://127.0.0.1:8545 npm --prefix backend run test:e2e`} />
           [<code key="scores">GET /scores/:id</code>, "A ScoreBond entry when enabled, identified by its numeric ID."],
         ]} />
         <CodeSample label="Verifier request" command={`curl --fail --silent --show-error \\
-  '${API_ORIGIN}/verify/${DEMO_AGENT}'`} />
+  '${API_ORIGIN}/verify/${IDENTITY_AGENT}'`} />
         <p>
           For authenticated operations, the browser signs a host-bound challenge via <code>POST /auth/challenge</code>{" "}
           and <code>POST /auth/verify</code>. Use the <Source path="backend/src/chain/account.controller.ts">chain routes</Source>{" "}
