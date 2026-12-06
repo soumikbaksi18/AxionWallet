@@ -175,7 +175,7 @@ export default function VerifyPage() {
                   same records the wallet checks before every trade. No sign-in.
                 </p>
                 <form
-                  className="mt-8 flex max-w-[520px] gap-[3px]"
+                  className="mt-8 flex max-w-[520px] flex-col gap-[3px] sm:flex-row"
                   onSubmit={(e) => {
                     e.preventDefault();
                     void resolve(query);
@@ -194,7 +194,7 @@ export default function VerifyPage() {
                       spellCheck={false}
                     />
                   </div>
-                  <button type="submit" className="btn btn-primary btn-lg !h-12 w-[130px]" disabled={resolving || !query.trim()}>
+                  <button type="submit" className="btn btn-primary btn-lg !h-12 w-full sm:w-[130px]" disabled={resolving || !query.trim()}>
                     Resolve <Icon name="arrow-right" size={14} />
                   </button>
                 </form>

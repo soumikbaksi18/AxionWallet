@@ -1167,3 +1167,27 @@ textarea.field {
     transform: translateY(8px);
   }
 }
+
+/* ---------- mobile safety net ---------- */
+html {
+  -webkit-text-size-adjust: 100%;
+}
+img,
+svg,
+video,
+canvas,
+iframe {
+  max-width: 100%;
+}
+pre,
+code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  pre {
+    white-space: pre-wrap;
+  }
+  .mono {
+    overflow-wrap: anywhere;
+  }
+}

@@ -231,7 +231,7 @@ function AgentDesk({ initialCreating = false }: { initialCreating?: boolean }) {
                 </p>
                 <dl className="mono mt-4 grid gap-0 text-[12px]">
                   {pending.lines.map((l, i) => (
-                    <div key={i} className="grid grid-cols-[130px_1fr] gap-3 rounded-md px-3 py-2.5 odd:bg-white/[0.02]">
+                    <div key={i} className="grid grid-cols-[100px_minmax(0,1fr)] sm:grid-cols-[130px_minmax(0,1fr)] gap-3 break-words rounded-md px-3 py-2.5 odd:bg-white/[0.02]">
                       <dt className="min-w-0 break-all text-white/50" title={l.record}>
                         {l.record}
                       </dt>
@@ -437,19 +437,19 @@ function Actions(p: {
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-[3px]">
         {!a.plan || (!live && a.status !== "active") ? (
-          <button type="button" className={`btn ${a.plan ? "btn-dark" : "btn-primary"} btn-lg w-[170px]`} onClick={p.onPlan}>
+          <button type="button" className={`btn ${a.plan ? "btn-dark" : "btn-primary"} btn-lg w-full sm:w-[170px]`} onClick={p.onPlan}>
             {a.plan ? "Re-plan" : "Ask for a plan"} <Icon name="spark" size={14} />
           </button>
         ) : null}
         {a.plan && !live && a.status !== "active" ? (
-          <button type="button" className="btn btn-dark btn-lg w-[170px]" onClick={p.onStartPaper}>
+          <button type="button" className="btn btn-dark btn-lg w-full sm:w-[170px]" onClick={p.onStartPaper}>
             {a.status === "paused" ? "Resume paper" : "Start paper"} <Icon name="play" size={14} className="text-white/50" />
           </button>
         ) : null}
         {a.plan && !live ? (
           <button
             type="button"
-            className="btn btn-primary btn-lg w-[170px]"
+            className="btn btn-primary btn-lg w-full sm:w-[170px]"
             disabled={!p.canGoLive}
             title={p.liveHint ?? undefined}
             onClick={p.onGoLive}
@@ -458,37 +458,37 @@ function Actions(p: {
           </button>
         ) : null}
         {a.status === "active" ? (
-          <button type="button" className="btn btn-dark btn-lg w-[170px]" onClick={p.onPause}>
+          <button type="button" className="btn btn-dark btn-lg w-full sm:w-[170px]" onClick={p.onPause}>
             Pause {live ? "in ENS" : ""} <Icon name="pause" size={14} className="text-white/50" />
           </button>
         ) : null}
         {live && a.status === "paused" ? (
-          <button type="button" className="btn btn-primary btn-lg w-[170px]" onClick={p.onResume}>
+          <button type="button" className="btn btn-primary btn-lg w-full sm:w-[170px]" onClick={p.onResume}>
             Resume in ENS <Icon name="play" size={14} />
           </button>
         ) : null}
         {live ? (
           <button
             type="button"
-            className="btn btn-dark btn-lg w-[170px]"
+            className="btn btn-dark btn-lg w-full sm:w-[170px]"
             onClick={p.onProbe}
             title="The agent signs a $5 buy and it is sent whatever the agent's own checks say, so the contract decides on-chain."
           >
             Test trade <Icon name="swap" size={14} className="text-white/50" />
           </button>
         ) : null}
-        <button type="button" className="btn btn-dark btn-lg w-[170px]" onClick={p.onEdit}>
+        <button type="button" className="btn btn-dark btn-lg w-full sm:w-[170px]" onClick={p.onEdit}>
           Edit mandate <Icon name="sliders" size={14} className="text-white/50" />
         </button>
         {p.confirmKill ? (
           <>
-            <button type="button" className="btn btn-danger btn-lg w-[170px]" onClick={p.onKill}>
+            <button type="button" className="btn btn-danger btn-lg w-full sm:w-[170px]" onClick={p.onKill}>
               Confirm kill <Icon name="x" size={14} />
             </button>
             {live ? (
               <button
                 type="button"
-                className="btn btn-danger btn-lg w-[170px]"
+                className="btn btn-danger btn-lg w-full sm:w-[170px]"
                 onClick={p.onBurn}
                 title="Also burn the agent's subname: its key is wiped and the name given to nobody, so it can never sign again."
               >
@@ -497,7 +497,7 @@ function Actions(p: {
             ) : null}
           </>
         ) : (
-          <button type="button" className="btn btn-dark btn-lg w-[170px]" onClick={() => p.setConfirmKill(true)}>
+          <button type="button" className="btn btn-dark btn-lg w-full sm:w-[170px]" onClick={() => p.setConfirmKill(true)}>
             Kill {live ? "(revoke)" : ""} <Icon name="power" size={14} className="text-white/50" />
           </button>
         )}
@@ -677,7 +677,7 @@ function ConfigureModal({
                   ["pair", "ETH/USDC on Uniswap v4"],
                 ] as const
               ).map(([k, v]) => (
-                <div key={k} className="grid grid-cols-[120px_1fr] gap-3 rounded-md px-3 py-2.5 odd:bg-white/[0.02]">
+                <div key={k} className="grid grid-cols-[100px_minmax(0,1fr)] sm:grid-cols-[120px_minmax(0,1fr)] gap-3 break-words rounded-md px-3 py-2.5 odd:bg-white/[0.02]">
                   <dt className="text-white/45">{k}</dt>
                   <dd className="text-white/85">{v}</dd>
                 </div>
@@ -863,7 +863,7 @@ function Records({ agent, ensName }: { agent: AgentDetail; ensName: string }) {
       </div>
       <dl className="mono grid gap-0 p-2 text-[12px]">
         {rows.map(([k, v, who]) => (
-          <div key={k} className="grid grid-cols-[130px_1fr_auto] items-center gap-3 rounded-md px-3 py-2.5 odd:bg-white/[0.02]">
+          <div key={k} className="grid grid-cols-[90px_minmax(0,1fr)_auto] sm:grid-cols-[130px_minmax(0,1fr)_auto] items-center gap-3 rounded-md px-3 py-2.5 odd:bg-white/[0.02]">
             <dt className="text-white/50">{k}</dt>
             <dd className="truncate text-white/85">{v}</dd>
             <span className="text-[10px] tracking-[0.12em] text-white/30 uppercase">{who}</span>

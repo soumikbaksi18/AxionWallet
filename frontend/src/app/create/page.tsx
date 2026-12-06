@@ -431,7 +431,7 @@ export default function CreatePage() {
                     </p>
                   ) : null}
                   <div className="mt-7 flex gap-3">
-                    <button type="button" disabled={!keyReady} onClick={afterKeygen} className="btn btn-primary btn-lg w-[220px]">
+                    <button type="button" disabled={!keyReady} onClick={afterKeygen} className="btn btn-primary btn-lg w-full sm:w-[220px]">
                       {keyReady ? (existingAccount ? `Open ${existingAccount.ensName}` : "Continue") : error ? "Stopped" : "Working…"}{" "}
                       <Icon name="arrow-right" size={14} />
                     </button>
@@ -467,7 +467,7 @@ export default function CreatePage() {
                   </button>
                   <CopyButton value={phrase} label="Copy" />
                 </div>
-                <button type="button" onClick={() => setStep("confirm")} className="btn btn-primary btn-lg mt-8 w-[240px]">
+                <button type="button" onClick={() => setStep("confirm")} className="btn btn-primary btn-lg mt-8 w-full sm:w-[240px]">
                   I wrote it down <Icon name="arrow-right" size={14} />
                 </button>
               </section>
@@ -537,7 +537,7 @@ export default function CreatePage() {
                       <span className="text-white/35">Checking {labelClean}.{root}…</span>
                     )}
                   </p>
-                  <button type="submit" disabled={!labelValid || !labelChecked} className="btn btn-primary btn-lg mt-6 w-[260px]">
+                  <button type="submit" disabled={!labelValid || !labelChecked} className="btn btn-primary btn-lg mt-6 w-full sm:w-[260px]">
                     {chain?.live ? "Deploy" : "Continue"} <Icon name="arrow-right" size={14} />
                   </button>
                 </div>
@@ -652,7 +652,7 @@ function FormFoot({ error, onBack, cta }: { error: string | null; onBack: () => 
         {error}
       </p>
       <div className="mt-4 flex items-center gap-3">
-        <button type="submit" className="btn btn-primary btn-lg w-[220px]">
+        <button type="submit" className="btn btn-primary btn-lg w-full sm:w-[220px]">
           {cta} <Icon name="arrow-right" size={14} />
         </button>
         <button type="button" onClick={onBack} className="btn btn-dark btn-lg">

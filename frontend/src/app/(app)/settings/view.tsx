@@ -88,7 +88,7 @@ export default function SettingsPage() {
                 <PasswordField value={password} onChange={setPassword} placeholder="Password" autoComplete="current-password" />
                 <p className="mt-2 min-h-4 text-[12px] text-[#ff8aa6]">{error}</p>
               </div>
-              <button type="submit" disabled={busy || !password} className="btn btn-primary btn-lg w-[200px]">
+              <button type="submit" disabled={busy || !password} className="btn btn-primary btn-lg w-full sm:w-[200px]">
                 {busy ? "Decrypting…" : "Show phrase"} <Icon name="eye" size={14} />
               </button>
             </form>
@@ -101,7 +101,7 @@ export default function SettingsPage() {
         <Section title="Session" icon="lock">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-[13.5px] text-white/60">Locking clears the session. Your password is needed to open the wallet again.</p>
-            <button type="button" className="btn btn-dark btn-lg w-[160px]" onClick={lock}>
+            <button type="button" className="btn btn-dark btn-lg w-full sm:w-[160px]" onClick={lock}>
               Lock now <Icon name="lock" size={14} />
             </button>
           </div>
@@ -123,7 +123,7 @@ export default function SettingsPage() {
             <button
               type="button"
               disabled={confirmForget.trim() !== wallet.label}
-              className="btn btn-danger btn-lg w-[200px]"
+              className="btn btn-danger btn-lg w-full sm:w-[200px]"
               onClick={() => {
                 lock();
                 forget();

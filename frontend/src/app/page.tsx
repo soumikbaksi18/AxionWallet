@@ -86,7 +86,7 @@ export default function Landing() {
                   <br />
                   You hold the <span className="serif text-[1.08em]">rules.</span>
                 </h1>
-                <div className="rise mt-9 flex w-[248px] flex-col gap-[3px]" style={{ animationDelay: "160ms" }}>
+                <div className="rise mt-9 flex w-full max-w-[248px] flex-col gap-[3px]" style={{ animationDelay: "160ms" }}>
                   <div className="btn-group">
                     <Link href="/create" className="btn btn-primary btn-lg flex-1">
                       Create wallet
@@ -160,7 +160,7 @@ export default function Landing() {
             line="Your key is a hash tree."
             body="24 words become 48 bytes of SLH-DSA seed. The account deploys at a CREATE2 address derived from your PQ public key. No ECDSA owner, admin or upgrade key."
           >
-            <Orbit className="w-[300px]" coreSize="38%" core={<span className="serif text-[26px] text-white">PQ</span>} />
+            <Orbit className="w-[300px] max-w-full" coreSize="38%" core={<span className="serif text-[26px] text-white">PQ</span>} />
           </HowCard>
           <HowCard
             n="02"

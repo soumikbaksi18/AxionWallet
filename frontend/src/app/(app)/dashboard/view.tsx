@@ -115,18 +115,18 @@ function DashboardDesk() {
               </span>
             </div>
             <div className="flex flex-wrap gap-[3px]">
-              <Link href="/swap" className="btn btn-primary btn-lg w-[170px]">
+              <Link href="/swap" className="btn btn-primary btn-lg w-full sm:w-[170px]">
                 Swap <Icon name="swap" size={15} />
               </Link>
-              <Link href="/agent" className="btn btn-dark btn-lg w-[170px]">
+              <Link href="/agent" className="btn btn-dark btn-lg w-full sm:w-[170px]">
                 {main ? "Agent" : "Create agent"} <Icon name="chip" size={15} className="text-white/50" />
               </Link>
               {chain.data?.faucet && onChain ? (
-                <button type="button" className="btn btn-dark btn-lg w-[170px]" disabled={!!busy} onClick={() => void run("Minting…", () => api("/account/faucet", { method: "POST" }))}>
+                <button type="button" className="btn btn-dark btn-lg w-full sm:w-[170px]" disabled={!!busy} onClick={() => void run("Minting…", () => api("/account/faucet", { method: "POST" }))}>
                   {busy === "Minting…" ? busy : "Test tokens"} <Icon name="download" size={15} className="text-white/50" />
                 </button>
               ) : (
-                <Link href="/verify" className="btn btn-dark btn-lg w-[170px]">
+                <Link href="/verify" className="btn btn-dark btn-lg w-full sm:w-[170px]">
                   Verifier <Icon name="eye" size={15} className="text-white/50" />
                 </Link>
               )}

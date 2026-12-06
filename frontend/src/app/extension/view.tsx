@@ -186,7 +186,7 @@ function InstallButton({ installed, unsupported, onDownload }: { installed: stri
   if (installed) {
     return (
       <div className="btn-group w-fit">
-        <span className="btn btn-dark btn-lg w-[248px] !cursor-default">
+        <span className="btn btn-dark btn-lg w-full sm:w-[248px] !cursor-default">
           Added to your browser <Icon name="check" size={15} className="text-[var(--cyan)]" />
         </span>
         <Link href="/dashboard" className="btn btn-dark btn-lg btn-sq" aria-label="Open the app">
@@ -198,11 +198,11 @@ function InstallButton({ installed, unsupported, onDownload }: { installed: stri
   return (
     <div className="btn-group w-fit">
       {STORE_URL ? (
-        <a href={STORE_URL} target="_blank" rel="noopener" className={`btn btn-primary btn-lg w-[248px] ${unsupported ? "pointer-events-none opacity-40" : ""}`}>
+        <a href={STORE_URL} target="_blank" rel="noopener" className={`btn btn-primary btn-lg w-full sm:w-[248px] ${unsupported ? "pointer-events-none opacity-40" : ""}`}>
           Add to browser <Icon name="puzzle" size={15} />
         </a>
       ) : (
-        <a href={ZIP} download className={`btn btn-primary btn-lg w-[248px] ${unsupported ? "pointer-events-none opacity-40" : ""}`} onClick={onDownload}>
+        <a href={ZIP} download className={`btn btn-primary btn-lg w-full sm:w-[248px] ${unsupported ? "pointer-events-none opacity-40" : ""}`} onClick={onDownload}>
           Add to browser <Icon name="download" size={15} />
         </a>
       )}
@@ -299,7 +299,7 @@ function PopupPreview() {
           </span>
           <span className="mono text-[10px] text-white/35">extension popup · live</span>
         </div>
-        <iframe src="/popup" title="Axion popup preview" className="block h-[600px] w-[375px] rounded-[12px] border-0 bg-[var(--ink)]" />
+        <iframe src="/popup" title="Axion popup preview" className="block h-[600px] w-[375px] max-w-full rounded-[12px] border-0 bg-[var(--ink)]" />
       </div>
     </div>
   );
