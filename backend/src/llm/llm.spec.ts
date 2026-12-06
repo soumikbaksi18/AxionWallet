@@ -1,6 +1,15 @@
 import { randomBytes } from 'node:crypto';
+import { Test } from '@nestjs/testing';
+import { AiModule, AiService } from '@nestjs/ai';
+import { FakeModel } from '@nestjs/ai/testing';
 import { describe, expect, it } from 'vitest';
-import { extractJson, LlmOutputError } from './json-call.js';
+import { z } from 'zod';
+import {
+  extractJson,
+  generateJson,
+  LlmOutputError,
+  REASONING_HEADROOM_TOKENS,
+} from './json-call.js';
 import { hintOf, openSecret, sealSecret } from './key-cipher.js';
 import { assertPublicHttpsUrl } from './providers.js';
 
@@ -59,5 +68,50 @@ describe('extractJson', () => {
 
   it('throws on no JSON', () => {
     expect(() => extractJson('I cannot help')).toThrow(LlmOutputError);
+  });
+});
+
+describe('generateJson', () => {
+  const schema = z.object({ a: z.number() });
+
+  async function aiWith(model: FakeModel): Promise<AiService> {
+    const mod = await Test.createTestingModule({
+      imports: [
+        AiModule.forRoot({
+          models: { default: model },
+          defaults: { retry: false },
+        }),
+      ],
+    }).compile();
+    return mod.get(AiService);
+  }
+
+  it('leaves a reasoning model room to think before it answers', async () => {
+    const model = new FakeModel(['{"a": 1}']);
+    const ai = await aiWith(model);
+    const out = await generateJson(ai, schema, {
+      model: 'default',
+      instructions: 'i',
+      prompt: 'p',
+      label: 't',
+      maxOutputTokens: 300,
+    });
+    expect(out.value).toEqual({ a: 1 });
+    expect(model.calls[0].options.maxOutputTokens).toBe(
+      300 + REASONING_HEADROOM_TOKENS,
+    );
+  });
+
+  it('says when the model ran out of tokens before answering', async () => {
+    const cut = { text: '', finishReason: 'length' as const };
+    const ai = await aiWith(new FakeModel([cut, cut]));
+    await expect(
+      generateJson(ai, schema, {
+        model: 'default',
+        instructions: 'i',
+        prompt: 'p',
+        label: 't',
+      }),
+    ).rejects.toThrow(/whole output limit/);
   });
 });

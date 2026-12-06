@@ -19,6 +19,28 @@ export function extractJson(text: string): unknown {
   }
 }
 
+/**
+ * Reasoning models (DeepSeek reasoners, the Sarvam-hosted ones, o-series...) count their hidden
+ * thinking against the output limit. Their thinking on the planner prompt alone runs past 900
+ * tokens, which left no room for the answer: an empty reply that ended on `length`. The
+ * caller's `maxOutputTokens` budgets the answer; this much more is allowed for thinking. Only
+ * tokens used are billed, and models that do not reason stop as soon as they have answered.
+ */
+export const REASONING_HEADROOM_TOKENS = 4096;
+
+/** The JSON in an answer; says so when the model ran out of tokens before writing it. */
+function answerJson(r: { text: string; finishReason: string }): unknown {
+  try {
+    return extractJson(r.text);
+  } catch (e) {
+    if (r.finishReason === 'length')
+      throw new LlmOutputError(
+        'The model used its whole output limit before finishing the answer',
+      );
+    throw e;
+  }
+}
+
 function problems(error: z.ZodError): string {
   return error.issues
     .slice(0, 8)
@@ -47,7 +69,7 @@ export async function generateJson<S extends z.ZodType>(
     model: o.model,
     instructions,
     temperature: 0.2,
-    maxOutputTokens: o.maxOutputTokens ?? 900,
+    maxOutputTokens: (o.maxOutputTokens ?? 900) + REASONING_HEADROOM_TOKENS,
     fallback: false as const,
   };
 
@@ -58,7 +80,7 @@ export async function generateJson<S extends z.ZodType>(
   });
   let error: string;
   try {
-    const parsed = schema.safeParse(extractJson(first.text));
+    const parsed = schema.safeParse(answerJson(first));
     if (parsed.success)
       return { value: parsed.data, repaired: false, text: first.text };
     error = problems(parsed.error);
@@ -78,7 +100,7 @@ export async function generateJson<S extends z.ZodType>(
       },
     ],
   });
-  const parsed = schema.safeParse(extractJson(second.text));
+  const parsed = schema.safeParse(answerJson(second));
   if (!parsed.success)
     throw new LlmOutputError(
       `Invalid answer after one repair: ${problems(parsed.error)}`,
