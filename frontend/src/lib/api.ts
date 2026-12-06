@@ -2,7 +2,14 @@
 
 import { signIn, useSession } from "./session";
 
-export const API = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
+// NEXT_PUBLIC_API_URL wins when set. Without it, production builds talk to the
+// hosted API and local dev talks to the backend on port 4000.
+const DEFAULT_API =
+  process.env.NODE_ENV === "production"
+    ? "https://axionwallet-demo-api.azurewebsites.net"
+    : "http://localhost:4000";
+
+export const API = (process.env.NEXT_PUBLIC_API_URL || DEFAULT_API).replace(/\/$/, "");
 
 export class ApiError extends Error {
   constructor(
