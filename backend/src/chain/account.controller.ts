@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   HttpCode,
+  NotFoundException,
   Param,
   Post,
   Query,
@@ -11,6 +12,7 @@ import { CurrentUser, Public } from '@nestjs/authentication';
 import { z } from 'zod';
 import type { Owner } from '../auth/auth.types.js';
 import { AccountService } from './account.service.js';
+import { ScoreService } from './score.service.js';
 import { VerifyService } from './verify.service.js';
 
 const hex = z.string().regex(/^0x[0-9a-fA-F]*$/);
@@ -56,6 +58,7 @@ export class AccountController {
   constructor(
     private readonly accounts: AccountService,
     private readonly verifier: VerifyService,
+    private readonly scores: ScoreService,
   ) {}
 
   @Public()
@@ -75,6 +78,15 @@ export class AccountController {
   @Get('verify/:name')
   verify(@Param('name') name: string) {
     return this.verifier.lookup(name);
+  }
+
+  /** One ScoreBond record with the payload it was posted with. */
+  @Public()
+  @Get('scores/:id')
+  score(@Param('id') id: string) {
+    if (!/^[1-9]\d{0,17}$/.test(id) || !this.scores.enabled)
+      throw new NotFoundException('No such score');
+    return this.scores.score(BigInt(id));
   }
 
   @Get('account')

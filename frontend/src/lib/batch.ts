@@ -1,7 +1,11 @@
 "use client";
 
 import {
+  AGENT_KEYS,
   agentNodeOf,
+  decodeAccountProof,
+  decodeAccounts,
+  erc7930,
   type Call,
   callFromJson,
   decodeMandate,
@@ -45,16 +49,39 @@ export function readAgentBatch(
     }
     if (!isAddressEqual(c.target, d.resolver)) throw new Error(`A call goes to an unknown contract ${c.target}`);
     const f = decodeFunctionData({ abi: resolverAbi, data: c.data });
-    const [target, key, value] = f.args as [Hex, string, string];
-    if (target !== node) throw new Error("A call edits another name's records");
+    if (f.args[0] !== node) throw new Error("A call edits another name's records");
+    if (f.functionName === "setAddr") {
+      if (!isAddressEqual(f.args[1], ctx.account)) throw new Error("The name would point at another address");
+      lines.push({ record: "address", value: "your account: payments to this name arrive there" });
+      continue;
+    }
+    const [, key, value] = f.args as [Hex, string, string];
     if (f.functionName === "setText") lines.push({ record: key, value });
-    else if (f.functionName === "setData") lines.push({ record: key, value: describeData(key, value as Hex) });
+    else if (f.functionName === "setData") {
+      // Only the owner's own account may be listed as operated by the agent.
+      if (key.startsWith("accounts[") && key !== AGENT_KEYS.accounts(ctx.chain.chainId) && key !== AGENT_KEYS.accountProof(ctx.chain.chainId, ctx.account)) {
+        throw new Error("The batch lists an account that is not yours");
+      }
+      if (key === AGENT_KEYS.accounts(ctx.chain.chainId) && !decodeAccounts(value as Hex).every((a) => isAddressEqual(a, ctx.account))) {
+        throw new Error("The batch lists an account that is not yours");
+      }
+      lines.push({ record: key, value: describeData(key, value as Hex, ctx) });
+    }
     else throw new Error(`Unexpected resolver call ${f.functionName}`);
   }
   return { calls, lines };
 }
 
-function describeData(key: string, value: Hex): string {
+function describeData(key: string, value: Hex, ctx: { chain: ChainConfig; account: Address }): string {
+  const d = ctx.chain.deployment;
+  if (key === AGENT_KEYS.paymentPreference && d) {
+    return value.toLowerCase() === erc7930(ctx.chain.chainId, d.usdc) ? "USDC on this chain" : value;
+  }
+  if (key === AGENT_KEYS.accounts(ctx.chain.chainId)) return "your account, as the one this agent operates";
+  if (key === AGENT_KEYS.accountProof(ctx.chain.chainId, ctx.account)) {
+    const proof = decodeAccountProof(value);
+    return proof ? `your account's signed consent, until ${new Date(Number(proof.expiresAt) * 1000).toLocaleDateString()}` : "consent";
+  }
   if (key === "axion.policy") {
     const m = decodeMandate(value);
     const usd = (v: bigint) => `$${Number(formatUnits(v, 6)).toLocaleString()}`;

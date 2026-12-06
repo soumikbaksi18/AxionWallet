@@ -25,6 +25,7 @@ type AgentChanges = Partial<
     | 'agentPublicKey'
     | 'agentSecret'
     | 'liveAt'
+    | 'registryId'
   >
 >;
 

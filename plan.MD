@@ -16,7 +16,7 @@ I ship the work as five commits. Each one builds and passes its tests on its own
 | 2 | Contracts (`contracts/`, Foundry) | Phases 1–3: verifier, AxionAccount, AxionFactory, ENS resolver permissions | Done and deployed on Sepolia (addresses in `contracts/deployments/sepolia.json`, 31 checks pass). The account fits Sepolia's 16.78M gas cap (verifier and policy are separate contracts; 15.2M to deploy). |
 | 3 | Agent brain (`backend/`) | Phase 4: market data, strategies, backtests, LLM planner, risk gate, paper trading, PQ sign-in, LLM keys | Done (paper mode) |
 | 4 | Live path + frontend wiring | Phases 2, 4, 5: PQ sign-in, relayer, indexer, real keys and feed in the UI | Done; full path run on Sepolia (tx links in the README) |
-| 5 | ScoreBond + AxionAgentHook | Phase 6, red-team demo, README, threat model, FEEDBACK.md | |
+| 5 | ScoreBond + AxionAgentHook | Phase 6, red-team demo, README, threat model, FEEDBACK.md | Phase 6 built and tested on a Sepolia fork; Sepolia deploy pending. The rest not started |
 
 ## Protocol (fixed in `shared/`)
 
@@ -133,31 +133,33 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 
 No trusted hardware for the Auditor. Scores are posted with a bond and settled by re-execution.
 
-**Scorer**
-- [ ] Open-source code that reads the agent's events from its registration block, for every account the operator's factory deployed.
-- [ ] Computes: realized PnL in USD, max drawdown (sampled every N blocks, not only at trades), round-trip win rate, policy rejections, gas spent.
-- [ ] Versioned with `scoreVersion`.
+Built and tested; the whole path below ran on a fork of Sepolia. Sepolia deployment pending (`contracts/script/DeployPhase6.s.sol`, steps in `SEPOLIA.md`).
+
+**Scorer** (`shared/src/score.ts`)
+- [x] Open-source code that reads the agent's events from its registration block, for any agent under the factory's registry.
+- [x] Computes: PnL in USD (realized, and total with the open position at the oracle price), max drawdown (sampled every 300 blocks, not only at trades), round-trip win rate, policy rejections, gas spent. Integer arithmetic only, so everyone gets the same text.
+- [x] Versioned with `scoreVersion` (`"v":1` in the payload).
 
 **`ScoreBond` contract**
-- [ ] `postScore(agent, b0, b1, scoreHash, payloadPtr)` — called through the Auditor's Axion Wallet PQ account (SLH-DSA verified on-chain), with a bond.
-- [ ] `challenge(scoreId)` — anyone, with a matching bond.
-- [ ] `resolve(scoreId)` — 3-of-5 committee vote for the hackathon.
-- [ ] `finalize(scoreId)` — after a 1-hour window, writes `axion.score` to ENS and posts an ERC-8004 validation response.
-- [ ] Upheld challenge: poster's bond slashed, 70% to the challenger, 30% donated to the pool's LPs via `PoolManager.donate()`.
-- [ ] `status(agent)` — tier, final or pending, slashed. The cheap lookup the hook reads.
+- [x] `postScore(agent, b0, b1, tier, payload)` — called through the Auditor's Axion Wallet PQ account (SLH-DSA verified on-chain), with a 25 USDC bond. The payload text is hashed on-chain (no pointer needed). The agent's own account cannot post.
+- [x] `challenge(scoreId)` — anyone, with a matching bond.
+- [x] `vote(scoreId, wrong)` — 3-of-5 committee of Axion accounts for the hackathon. `expire` returns both bonds if the committee never decides.
+- [x] `finalize(scoreId, payload)` — after a 1-hour window, writes `axion.score` to ENS. The ERC-8004 validation response is built and tested against a stand-in registry; not yet exercised against the live registry.
+- [x] Upheld challenge: poster's bond slashed, 70% to the challenger, 30% donated to the pool's LPs via `PoolManager.donate()`. The slashed Auditor cannot post again.
+- [x] `status(agent)` and `feeTier(account)` — tier, final or pending. The cheap lookup the hook reads.
 
 **`AxionAgentHook` (Uniswap v4)**
-- [ ] `beforeSwap`: reject anything that isn't a registered Axion Wallet PQ account. (Open question: allow outside swappers at the unscored fee, so a keeper can keep the test pool priced.)
-- [ ] Read `ScoreBond.status` and return a dynamic fee: e.g. 0.05% for a high final score, 0.3% for unscored or expired, blocked if slashed.
-- [ ] Create the pool with the dynamic-fee flag; mine the hook address with HookMiner.
-- [ ] Axion Wallet account calls `PoolManager.unlock` and swaps directly, so the hook's `sender` is the agent account. Never trust an account passed in `hookData`.
-- [ ] Never read ENS inside `beforeSwap`; read ScoreBond's cached status.
-- [ ] Scores older than N days count as unscored.
+- [x] `beforeSwap` prices by the swapping account. Decided the open question: outside swappers are allowed at the unscored fee, so a keeper can keep the test pool priced.
+- [x] Read `ScoreBond.feeTier` and return a dynamic fee: 0.05% high tier, 0.15% fair tier, 0.3% for unscored, expired or low. A slashed score never becomes final, so the agent stays on the unscored fee.
+- [x] Create the pool with the dynamic-fee flag; mine the hook address in the deploy script.
+- [x] Axion Wallet account calls `PoolManager.unlock` and swaps directly, so the hook's `sender` is the agent account. `hookData` is ignored.
+- [x] Never read ENS inside `beforeSwap`; read ScoreBond's cached status.
+- [x] Scores older than 7 days count as unscored.
 
 **Verifier page**
-- [ ] "Challenge" button: re-runs the scorer in the browser and calls `challenge` when the result differs.
+- [x] "Challenge" button: re-runs the scorer in the browser (from a public RPC) and calls `challenge` from an unlocked wallet when the result differs. Not yet clicked through in a browser.
 
-**Checkpoint:** a deliberately wrong score gets challenged and slashed (30% to LPs), and the agent's next swap pays the unscored fee or is blocked.
+**Checkpoint:** a deliberately wrong score gets challenged and slashed (30% to LPs), and the agent's next swap pays the unscored fee or is blocked. Passed on a fork of Sepolia with `backend/scripts/score-flow.ts`; Sepolia run pending.
 
 ## Phase 7 — Stretch: agent fleet
 

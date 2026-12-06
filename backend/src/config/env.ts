@@ -74,6 +74,12 @@ export const envSchema = z
     INDEXER_BATCH_BLOCKS: z.coerce.number().int().min(1).max(100_000).default(2_000),
     /** How often to poll for receipts, in ms. About 1,000 on a local chain, 4,000 on a public testnet. */
     RPC_POLL_MS: z.coerce.number().int().min(250).max(60_000).default(1_000),
+    /**
+     * A keyless RPC anyone may use, given to browsers so they can re-run the scorer without
+     * this server, and used here for wide eth_getLogs ranges. Never put a URL with a key here.
+     * Sepolia has a default; other chains have none.
+     */
+    PUBLIC_RPC_URL: optional(),
 
     /** The server's own model, used by agents whose owner added no key. */
     LLM_PROVIDER: z

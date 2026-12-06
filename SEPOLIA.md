@@ -187,7 +187,50 @@ Steps 6 and 8 use `POST /agents/:id/live/probe`, a small agent-signed buy that i
 
 The same path by hand in the browser: create a wallet at `/create`, use the faucet and swap on the dashboard, plan an agent and take it live on the agent page, then pause it there.
 
-## 7. The verifier page
+## 7. ScoreBond and the fee hook (Phase 6)
+
+This adds `AxionAgentHook`, `ScoreBond` and a new USDC/WETH pool whose fee the hook sets per swap. It also makes `ScoreBond` the only writer of `axion.score`, which uses up the deployer key's last right over the resolver.
+
+The committee is five Axion accounts. Their addresses are fixed by their SLH-DSA keys, so they can be named before they are deployed. With the backend running:
+
+```bash
+cd backend
+node scripts/score-flow.ts committee     # sends nothing; prints COMMITTEE=0x...,0x...
+```
+
+The keys are saved in `backend/data/score-flow.json` (git-ignored). Deploy with that line:
+
+```bash
+cd ../contracts && source .env
+COMMITTEE=<the five addresses> forge script script/DeployPhase6.s.sol \
+  --rpc-url $SEPOLIA_RPC_URL --account deployer --broadcast --skip-simulation --slow
+forge script script/CheckDeployment.s.sol --rpc-url $SEPOLIA_RPC_URL
+```
+
+Defaults: a 25 USDC bond, a one-hour challenge window, three of five votes, scores valid for seven days (`BOND_USD`, `WINDOW`, `THRESHOLD`, `MAX_AGE`). The script rewrites `deployments/sepolia.json`: the pool becomes the hooked one, and the old pool's ID is kept as `legacyPoolId`. Agents created before this keep the old pool in their mandate, so their trades are rejected with `POOL_NOT_ALLOWED` until the owner saves the mandate again; new agents get the new pool.
+
+Restart the backend so it loads the new file, then run the path:
+
+```bash
+cd ../backend
+node scripts/score-flow.ts
+```
+
+| # | Step | What to expect |
+|---|---|---|
+| 1 | Accounts | Auditor, challenger and three committee accounts deployed, each an SLH-DSA key |
+| 2 | Agent trade | A buy in the hooked pool at the unscored fee, 0.30% |
+| 3 | Wrong score | The Auditor claims the high tier and a profit, with a 25 USDC bond |
+| 4 | Challenge | The challenger re-runs the scorer, gets a different payload, posts a matching bond |
+| 5 | Slash | Three committee accounts re-run it and vote: 17.5 USDC to the challenger, 7.5 USDC donated to the pool's LPs |
+| 6 | Agent trade | Still 0.30% |
+| 7 | Honest score | Posted by another account. The script stops here if the window is longer than 15 minutes |
+| 8 | Finalize | Run the script again after the window: the score is written to `axion.score` |
+| 9 | Agent trade | The fee the score's tier earns, e.g. 0.15% |
+
+The scorer reads wide `eth_getLogs` ranges, which free RPC plans refuse. The backend and the script use a keyless public RPC for that (`PUBLIC_RPC_URL`, with a default on Sepolia), and the same URL is what the verifier page uses to re-run a score in the browser.
+
+## 8. The verifier page
 
 `/verify` needs no sign-in. Enter any name, or link straight to one: `/verify?name=trader.yourname.axion.eth`.
 

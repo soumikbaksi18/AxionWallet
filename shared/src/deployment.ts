@@ -25,6 +25,10 @@ export type Deployment = {
   /** Test networks: routers for liquidity and for keeping the pool at the oracle price. */
   lpRouter?: Address;
   swapRouter?: Address;
+  /** Phase 6: the score registry, the fee hook on the pool, and the pool used before the hook. */
+  scoreBond?: Address;
+  hook?: Address;
+  legacyPoolId?: Hex;
   /** The test tokens have a public mint (local chain). */
   mintableTokens: boolean;
 };
@@ -71,6 +75,9 @@ export function parseDeployment(raw: unknown): Deployment {
     policy: address("policy", true),
     lpRouter: address("lpRouter", true),
     swapRouter: address("swapRouter", true),
+    scoreBond: address("scoreBond", true),
+    hook: address("hook", true),
+    legacyPoolId: j.legacyPoolId === undefined ? undefined : hex32("legacyPoolId"),
     mintableTokens: j.mintableTokens === true,
   };
 }

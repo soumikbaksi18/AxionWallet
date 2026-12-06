@@ -11,6 +11,8 @@ import {AxionFactory} from "../src/AxionFactory.sol";
 import {AxionPolicy} from "../src/AxionPolicy.sol";
 import {AxionRegistry} from "../src/AxionRegistry.sol";
 import {AxionResolver} from "../src/AxionResolver.sol";
+import {AxionAgentHook} from "../src/AxionAgentHook.sol";
+import {ScoreBond} from "../src/ScoreBond.sol";
 import {FeedOracle} from "../src/oracles/FeedOracle.sol";
 
 /// @notice Read-only check of a deployment file against the chain. Sends nothing.
@@ -80,17 +82,38 @@ contract CheckDeployment is Script {
         _check(sqrtPrice != 0, "pool is initialised");
         _check(manager.getLiquidity(id) != 0, "pool has liquidity");
 
-        // Not a failure before ScoreBond exists, but until it is set the deployer key can name
-        // the one address allowed to write axion.score.
-        address scoreWriter = AxionResolver(_addr("resolver")).scoreWriter();
-        if (scoreWriter == address(0)) {
-            console2.log("  note the score writer is not set: the deployer key can still set it, once");
-        } else {
-            console2.log("  ok   score writer is locked to", scoreWriter);
-        }
+        _phase6();
 
         if (failures != 0) revert("deployment check failed");
         console2.log("all checks passed");
+    }
+
+    /// @dev ScoreBond and AxionAgentHook, once DeployPhase6 has run.
+    function _phase6() internal {
+        AxionResolver resolver = AxionResolver(_addr("resolver"));
+        if (!vm.keyExistsJson(json, ".scoreBond")) {
+            // Until ScoreBond exists the deployer key can still name the axion.score writer, once.
+            _check(resolver.scoreWriter() == address(0), "no score writer yet (Phase 6 not deployed)");
+            console2.log("  note the deployer key can still set the score writer, once");
+            return;
+        }
+        ScoreBond scoreBond = ScoreBond(_addr("scoreBond"));
+        AxionAgentHook hook = AxionAgentHook(_addr("hook"));
+        _check(address(scoreBond).code.length != 0, "scoreBond has code");
+        _check(address(hook).code.length != 0, "hook has code");
+        if (address(scoreBond).code.length == 0 || address(hook).code.length == 0) return;
+        _check(resolver.scoreWriter() == address(scoreBond), "only ScoreBond writes axion.score");
+        _check(address(hook.scoreBond()) == address(scoreBond), "hook -> ScoreBond");
+        _check(hook.poolManager() == _addr("poolManager"), "hook -> PoolManager");
+        _check(uint160(address(hook)) & 0x3fff == 0x80, "hook address has only the beforeSwap flag");
+        _check(_addr("hooks") == address(hook), "the pool uses the hook");
+        _check(vm.parseJsonUint(json, ".fee") == 0x800000, "the pool has a dynamic fee");
+        _check(address(scoreBond.factory()) == _addr("factory"), "ScoreBond -> factory");
+        _check(address(scoreBond.ens()) == _addr("ens"), "ScoreBond -> registry");
+        _check(address(scoreBond.resolver()) == address(resolver), "ScoreBond -> resolver");
+        _check(address(scoreBond.poolManager()) == _addr("poolManager"), "ScoreBond -> PoolManager");
+        _check(scoreBond.bondToken() == _addr("usdc"), "bonds are paid in USDC");
+        _check(hook.feeFor(address(1)) == hook.FEE_BASE(), "an unscored swapper pays the base fee");
     }
 
     function _addr(string memory name) internal view returns (address) {

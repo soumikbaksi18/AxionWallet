@@ -15,6 +15,10 @@ import {
   type AgentStatus,
   type Call,
   callToJson,
+  type Consent,
+  CONSENT_MAX_SECONDS,
+  IDENTITY_REGISTRY,
+  identityRegistryAbi,
   intentToJson,
   keypairFromSeed,
   type ModelRecord,
@@ -23,17 +27,28 @@ import {
   ownerCallsDigest,
   policyCall,
   randomSeed,
+  registrationFile,
+  registrationUri,
   statusCall,
+  verifyConsent,
   verifyOwnerCalls,
 } from '@axion/shared';
+import { ConfigService } from '@nestjs/config';
 import type { Subscription } from 'rxjs';
-import { type Address, bytesToHex, type Hex } from 'viem';
+import {
+  type Address,
+  bytesToHex,
+  type Hex,
+  isAddressEqual,
+  parseEventLogs,
+} from 'viem';
 import { AccountsRepository } from '../auth/accounts.repository.js';
 import type { Owner } from '../auth/auth.types.js';
 import { chainFailure } from '../chain/account.service.js';
 import { ChainService } from '../chain/chain.service.js';
 import { agentStatus, isDeployed, nonceOf } from '../chain/chain-reads.js';
 import { Indexer, type RecordChange } from '../chain/indexer.service.js';
+import type { Env } from '../config/env.js';
 import { type Secrets, SECRETS } from '../config/secrets.js';
 import type { AgentRow } from '../db/schema.js';
 import { DEMO_MODEL, type DemoModel } from '../llm/demo-model.js';
@@ -60,6 +75,8 @@ export type RecordChangeInput = {
 };
 
 export type SignedBatch = { nonce: string; deadline: string; signature: Hex };
+/** The account's ENSIP-28 consent to be listed under the agent's name, signed by its owner. */
+export type ConsentInput = { expiresAt: string; signature: Hex };
 
 const LOCAL_STATUS: Record<AgentStatus, AgentRow['status']> = {
   active: 'active',
@@ -91,6 +108,7 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     private readonly events: AgentEvents,
     @Inject(SECRETS) private readonly secrets: Secrets,
     @Inject(DEMO_MODEL) private readonly demo: DemoModel,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   onModuleInit(): void {
@@ -107,9 +125,11 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Creates the agent's key if it has none and returns the setup batch for the owner to sign:
-   * the subname `<ensLabel>.<owner name>`, its public key, mandate, status and model.
+   * the subname `<ensLabel>.<owner name>`, its public key, mandate, status and model, and the
+   * records that identify it (see shared/src/identity.ts). The agent is entered in the ERC-8004
+   * registry first, so the batch can confirm that entry from the name's side.
    */
-  prepare(owner: Owner, id: string) {
+  prepare(owner: Owner, id: string, consent?: ConsentInput) {
     return this.trader.lock.run(id, async () => {
       let agent = await this.ready(owner, id);
       if (!agent.agentSecret || !agent.agentPublicKey) {
@@ -124,9 +144,11 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
         }))!;
       }
       const target = await this.target(owner, agent);
-      const calls = await this.setupCalls(agent, target);
+      agent = await this.register(agent, target);
+      const calls = await this.setupCalls(owner, agent, target, consent);
       return {
         ...(await this.batch(owner, calls)),
+        registryId: agent.registryId,
         agentName: target.agentName,
         agentNode: target.agentNode,
         publicKey: agent.agentPublicKey!,
@@ -135,13 +157,18 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Relays the signed setup batch and starts the agent in live mode. */
-  activate(owner: Owner, id: string, signed: SignedBatch) {
+  activate(
+    owner: Owner,
+    id: string,
+    signed: SignedBatch,
+    consent?: ConsentInput,
+  ) {
     return this.trader.lock.run(id, async () => {
       const agent = await this.ready(owner, id);
       if (!agent.agentPublicKey)
         throw new ConflictException('Prepare the agent first');
       const target = await this.target(owner, agent);
-      const calls = await this.setupCalls(agent, target);
+      const calls = await this.setupCalls(owner, agent, target, consent);
       const tx = await this.relay(owner, agent, calls, signed);
       const now = Date.now();
 
@@ -433,11 +460,131 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private async setupCalls(
+  private profileText(t: { agentName: string }) {
+    const parentName = t.agentName.slice(t.agentName.indexOf('.') + 1);
+    // The web app's host. A local one is not published: nobody else could open it.
+    const host = this.config.get('AUTH_DOMAIN', { infer: true });
+    const isPublic = !/^(localhost|127\.|\[::1\])/.test(host);
+    return {
+      parentName,
+      description: `Trading agent of ${parentName}. Swaps USDC and WETH on Uniswap v4 within the limits in axion.policy, enforced on-chain by its account.`,
+      web: isPublic ? `https://${host}/verify?name=${t.agentName}` : undefined,
+    };
+  }
+
+  /**
+   * Enters the agent in the ERC-8004 Identity Registry, where the chain has one. The registry
+   * mints with a safe transfer, which an Axion account cannot receive, so the relayer registers
+   * and then hands the entry to the account: after that only the owner's SLH-DSA key can change
+   * it. A failure here never blocks going live; the agent just has no registry link.
+   */
+  private async register(
     agent: AgentRow,
-    t: { parentNode: Hex },
+    t: { agentName: string },
+  ): Promise<AgentRow> {
+    const { deployment: d, client } = this.chain.require();
+    const registry = IDENTITY_REGISTRY[d.chainId];
+    const relayer = this.chain.relayer;
+    if (!registry || !relayer) return agent;
+    const meta = {
+      kind: 'agent-registry' as const,
+      account: agent.account,
+      agentId: agent.id,
+    };
+    try {
+      if (!agent.registryId) {
+        const { description, web } = this.profileText(t);
+        const sent = await this.chain.send(meta, {
+          address: registry,
+          abi: identityRegistryAbi,
+          functionName: 'register',
+          args: [
+            registrationUri(
+              registrationFile({ ensName: t.agentName, description, web }),
+            ),
+          ],
+        });
+        const minted = parseEventLogs({
+          abi: identityRegistryAbi,
+          eventName: 'Transfer',
+          logs: sent.receipt.logs,
+        }).find(
+          (l) =>
+            isAddressEqual(l.address, registry) &&
+            isAddressEqual(l.args.to, relayer),
+        );
+        if (!minted) throw new Error('the registry minted no entry');
+        agent = (await this.repo.update(agent.id, {
+          registryId: minted.args.tokenId.toString(),
+        }))!;
+      }
+      const tokenId = BigInt(agent.registryId!);
+      const holder = await client.readContract({
+        address: registry,
+        abi: identityRegistryAbi,
+        functionName: 'ownerOf',
+        args: [tokenId],
+      });
+      if (isAddressEqual(holder, relayer))
+        await this.chain.send(meta, {
+          address: registry,
+          abi: identityRegistryAbi,
+          functionName: 'transferFrom',
+          args: [relayer, agent.account as Address, tokenId],
+        });
+    } catch (e) {
+      this.logger.warn(
+        `ERC-8004 registration of ${t.agentName} failed: ${(e as Error).message}`,
+      );
+    }
+    return agent;
+  }
+
+  /** The owner's consent is checked here, so a bad one never costs a transaction. */
+  private consent(
+    owner: Owner,
+    t: { agentNode: Hex },
+    input: ConsentInput | undefined,
+  ) {
+    if (!input) return undefined;
+    const { deployment: d } = this.chain.require();
+    const expiresAt = BigInt(input.expiresAt);
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    const consent: Consent = {
+      node: t.agentNode,
+      accountChainId: d.chainId,
+      account: owner.address,
+      expiresAt,
+    };
+    if (
+      expiresAt <= now ||
+      expiresAt > now + CONSENT_MAX_SECONDS ||
+      !verifyConsent(consent, d.chainId, input.signature, owner.publicKey)
+    )
+      throw new UnprocessableEntityException(
+        'The account consent is not valid for this agent: sign it again',
+      );
+    return {
+      chainId: d.chainId,
+      account: owner.address,
+      expiresAt,
+      signature: input.signature,
+    };
+  }
+
+  private async setupCalls(
+    owner: Owner,
+    agent: AgentRow,
+    t: { parentNode: Hex; agentName: string; agentNode: Hex },
+    consent?: ConsentInput,
   ): Promise<Call[]> {
     const { deployment: d } = this.chain.require();
+    const { parentName, description, web } = this.profileText(t);
+    const registry = IDENTITY_REGISTRY[d.chainId];
+    const registration =
+      registry && agent.registryId
+        ? { chainId: d.chainId, registry, agentId: agent.registryId }
+        : undefined;
     return agentSetupCalls(
       {
         ens: d.ens,
@@ -454,6 +601,22 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
           poolId: d.poolId,
         }),
         model: await this.modelRecord(agent),
+        profile: {
+          description,
+          context: {
+            kind: 'axion-trading-agent',
+            owner: parentName,
+            does: 'Swaps USDC and WETH on Uniswap v4 under an on-chain mandate',
+            erc8004: registration && {
+              registry: `eip155:${d.chainId}:${registry}`,
+              agentId: registration.agentId,
+            },
+          },
+          web,
+          payIn: [{ chainId: d.chainId, token: d.usdc }],
+          registration,
+          consent: this.consent(owner, t, consent),
+        },
       },
     );
   }

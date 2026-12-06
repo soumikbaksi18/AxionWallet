@@ -1,12 +1,14 @@
 /// <reference lib="webworker" />
 import {
   type AuthChallenge,
+  type Consent,
   type Intent,
   type IntentDomain,
   keypairFromSeed,
   type OwnerCalls,
   seedFromMnemonic,
   signAuth,
+  signConsent,
   signIntent,
   signOwnerCalls,
 } from "@axion/shared";
@@ -21,7 +23,8 @@ export type SignerRequest =
   | { id: number; type: "load"; phrase: string }
   | { id: number; type: "auth"; challenge: AuthChallenge }
   | { id: number; type: "ownerCalls"; op: OwnerCalls; domain: IntentDomain }
-  | { id: number; type: "intent"; intent: Intent; domain: IntentDomain };
+  | { id: number; type: "intent"; intent: Intent; domain: IntentDomain }
+  | { id: number; type: "consent"; consent: Consent; chainId: number };
 
 export type SignerResponse = { id: number; ok: true; value: unknown } | { id: number; ok: false; error: string };
 
@@ -49,6 +52,9 @@ self.onmessage = async (e: MessageEvent<SignerRequest>) => {
         break;
       case "ownerCalls":
         value = signOwnerCalls(r.op, r.domain, key());
+        break;
+      case "consent":
+        value = signConsent(r.consent, r.chainId, key());
         break;
       case "intent":
         value = signIntent(r.intent, r.domain, key()).signature;

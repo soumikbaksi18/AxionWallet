@@ -14,6 +14,7 @@ Built for ETHGlobal Agentic Markets.
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
 - [What the wallet stops](#what-the-wallet-stops)
+- [Uniswap integration: where to look](#uniswap-integration-where-to-look)
 - [Gas](#gas)
 - [Sepolia deployment](#sepolia-deployment)
 - [Repository layout](#repository-layout)
@@ -71,15 +72,41 @@ The agent gets its own name, such as `trader.sweta.axion.eth`, owned by your wal
 
 The wallet reads these records on every agent trade. Set `axion.status` to `paused` and the next trade fails on-chain. Lower the cap and the next oversized trade is rejected. Replace the key and the old one stops working.
 
+The same name is how others find, check and pay the agent. Going live also writes these records, each in the form its ENSIP defines ([shared/src/identity.ts](shared/src/identity.ts)):
+
+| Record | Says | Standard |
+|---|---|---|
+| Address | Paying the agent's name pays the account it trades from | ENSIP-1 |
+| `description`, `agent-context`, `agent-endpoint[web]` | What the agent is and where its public page is | ENSIP-26 |
+| `agent-registration[<registry>][<id>]` | Confirms the agent's entry in the ERC-8004 Identity Registry | ENSIP-25 |
+| `accounts[<chain>]` and its proof | The account the agent operates, with that account's signed consent | ENSIP-28 |
+| `payment-preference` | The asset and chain it prefers to be paid in (USDC) | ENSIP-31 |
+
+- **Consent without an ECDSA key.** An Axion account consents through ERC-1271: the owner signs the ENSIP-28 message with SLH-DSA, and the verifier page asks the account itself whether that signature is valid.
+- **Registry link, checked both ways.** The relayer registers the agent in ERC-8004 and hands the entry to the account, because the registry mints with a safe transfer that an account cannot receive. The name then confirms the entry, and the verifier page checks that the entry names the agent back.
+- **Fleet.** An account can run several agents (`trader`, `trader-2`, …). Looking up the account's own name on the verifier page lists them with status, model and score.
+
+These records are written for agents taken live from now on; the demo agent below was created before them and does not carry them. Axion has no MCP or A2A endpoint to publish, and per-record write rights are enforced by `AxionResolver`, not by ENSv2's Enhanced Access Control.
+
 ### 4. Uniswap v4 for every trade
 
-The account calls the Uniswap v4 `PoolManager` directly, so the pool sees the wallet itself as the swapper, not a router. `AxionAgentHook` only accepts swaps from Axion accounts and sets the swap fee from the agent's score.
+The account calls the Uniswap v4 `PoolManager` directly, so the pool sees the wallet itself as the swapper, not a router. That is what lets `AxionAgentHook` price each swap by who is swapping: the pool has a dynamic fee, and the hook's `beforeSwap` sets it from the account's audited score.
+
+| Swapper | LP fee |
+|---|---|
+| Account whose agent has a final score in the high tier | 0.05% |
+| Account whose agent has a final score in the fair tier | 0.15% |
+| No final score, a score older than 7 days, the low tier, or anyone who is not an Axion account | 0.30% |
+
+The hook reads one cached value in `ScoreBond` and never touches ENS. It ignores `hookData`, so nobody can claim another account's score. Outside swappers are allowed at the base fee, so arbitrage can keep the pool priced.
 
 ### 5. An Auditor anyone can prove wrong
 
-The Axion Auditor scores each agent from its real on-chain trades: profit and loss, maximum drawdown, win rate, policy rejections and gas. It posts the score with a bond. During a challenge window, anyone can re-run the open-source scorer on the same chain data, and a wrong score is slashed: 70% of the bond goes to the challenger and 30% is donated to the pool's liquidity providers.
+An Auditor scores each agent from its real on-chain trades: profit and loss, maximum drawdown, win rate, policy rejections and gas. The scorer ([shared/src/score.ts](shared/src/score.ts)) is open, uses only public chain data and integer arithmetic, and produces the same text for everyone who runs it over the same blocks.
 
-Final scores are written to the agent's ENS name, to ERC-8004, and into the Uniswap hook, which charges low-scored or unscored agents higher fees.
+The Auditor posts that text to `ScoreBond` with a 25 USDC bond. For one hour anyone can re-run the scorer and challenge with a matching bond; the verifier page does the re-run in your browser, from a public RPC and not from Axion's server. A committee of five Axion accounts then votes, three deciding. A wrong score is slashed: 70% of the bond goes to the challenger and 30% is donated to the pool's liquidity providers through `PoolManager.donate`, and that Auditor can never post again. A challenge that fails costs the challenger their bond.
+
+A score nobody disproves becomes final. It is written to the agent's `axion.score` record in ENS and sets the fee tier the Uniswap hook charges. An Auditor can be any Axion account except the agent's own, so no agent grades itself. `ScoreBond` can also answer an ERC-8004 validation request when a score is finalized; that call is built and tested against a stand-in registry, not yet against the live one.
 
 **The wallet limits the agent, ENS identifies it, the Auditor grades it, and the market prices it.**
 
@@ -137,15 +164,37 @@ Every intent also carries a `rationaleHash`, so the feed can prove what the agen
 
 ### Elliptic-curve keys that still exist
 
-No ECDSA key can move an account's funds, sign a trade, or change an agent's key, mandate or status. The accounts, the factory, the policy, `AxionRegistry` and the verifier have no owner, no admin and no upgrade path. Three ECDSA keys still have a role on Sepolia, and this is what each can do.
+No ECDSA key can move an account's funds, sign a trade, or change an agent's key, mandate or status. The accounts, the factory, the policy, `AxionRegistry` and the verifier have no owner, no admin and no upgrade path. Two ECDSA keys still have a role on Sepolia, and a third has none left. This is what each can do.
 
 | Key | What it can do | What it cannot do |
 |---|---|---|
-| Relayer | Pay gas, and choose when or whether to send a signed transaction | Authorise anything; every action needs an SLH-DSA signature the contract checks |
+| Relayer | Pay gas, and choose when or whether to send a signed transaction. It also registers each new agent in ERC-8004 and hands the entry to the agent's account | Authorise anything; every action needs an SLH-DSA signature the contract checks |
 | Oracle feeder (the same relayer key) | Set the test USDC and WETH prices behind the minimum output and the dollar caps. A stolen key could feed a false price, so an agent trade passes the slippage check at a bad rate | Start a trade, change a recipient, or touch a mandate. This is a testnet stand-in: the test tokens have no real price feed. `PythOracle.sol` is the feed for real tokens |
-| Deployer | Name the `axion.score` writer, once, until ScoreBond is deployed and takes that slot for good | Anything else. It no longer owns `axion.eth`, and it has no rights over any contract |
+| Deployer | Nothing. Its last right was to name the `axion.score` writer once, and it used it on `ScoreBond` in [`0x0ccc564c…62f8d7`](https://sepolia.etherscan.io/tx/0x0ccc564cc4aa4ff625e039454a70de8611ad2467c541318cd36866764c62f8d7) | Anything. It no longer owns `axion.eth`, and it has no rights over any contract |
 
 `axion.eth` itself is not held by an ECDSA key. In ENSv2 it belongs to [`AxionNameHolder`](https://sepolia.etherscan.io/address/0xc8cAb8D7B8308A22E19eAA0Cb1B9381947b15851), a contract that acts only on an SLH-DSA-signed call from one Axion account ([`0xc169…F0bE`](https://sepolia.etherscan.io/address/0xc169635817b23C031c50F8DcdABa29Af3179F0bE)) and has no owner, admin or upgrade path. The deployer handed the name over in [`0x4ad91f3e…158f15`](https://sepolia.etherscan.io/tx/0x4ad91f3e3a7ad8e965bb356448bc900e6d14c4306cf1221ecfb7d02f09158f15); the steps are in [SEPOLIA.md](SEPOLIA.md).
+
+## Uniswap integration: where to look
+
+Axion uses Uniswap v4 in three ways: every trade is a direct `PoolManager` swap, a new hook prices each swap by the swapper's audited score, and slashed Auditor bonds are donated to the pool's LPs. No router or Uniswap API sits in between.
+
+| What | Code |
+|---|---|
+| **Swap.** The account opens the lock itself, so `PoolManager` sees the account as the swapper | [`AxionAccount._swap`, `poolManager.unlock`](contracts/src/AxionAccount.sol#L300-L311) |
+| **Unlock callback.** Exact-input `swap`, then `sync`, transfer, `settle`, `take`; any unexpected delta reverts | [`AxionAccount.unlockCallback`](contracts/src/AxionAccount.sol#L270-L298) |
+| **Pool binding.** The `PoolKey` passed in must hash to the pool ID the owner or agent signed | [`AxionAccount.execute`](contracts/src/AxionAccount.sol#L157) |
+| **Pool whitelist.** An agent may only trade the one pool in its ENS mandate | [`AxionPolicy.check`](contracts/src/AxionPolicy.sol#L48) |
+| **Hook.** `beforeSwap` returns a per-swap LP fee with the override flag: 0.05%, 0.15% or 0.30% by score tier | [`AxionAgentHook.beforeSwap` and `feeFor`](contracts/src/AxionAgentHook.sol#L39-L57) |
+| **What the hook reads.** One cached value per account; never ENS, never `hookData` | [`ScoreBond.feeTier`](contracts/src/ScoreBond.sol#L328) |
+| **Donation to LPs.** 30% of a slashed bond goes to in-range LPs through `PoolManager.donate` | [`ScoreBond._slash`](contracts/src/ScoreBond.sol#L339-L352), [`ScoreBond.unlockCallback`](contracts/src/ScoreBond.sol#L355-L366) |
+| **Dynamic-fee pool.** Created with `DYNAMIC_FEE_FLAG` and the hook, then seeded with liquidity | [`DeployPhase6.s.sol`](contracts/script/DeployPhase6.s.sol#L88-L120) |
+| **Hook address.** Mined so that only the `beforeSwap` permission bit is set | [`DeployPhase6._mine`](contracts/script/DeployPhase6.s.sol#L130-L135) |
+| **Tests.** Fees per tier read from the `Swap` event, the 70/30 slash, an outside swapper at the base fee | [`ScoreBondHook.t.sol`](contracts/test/ScoreBondHook.t.sol#L182-L307) |
+| **Off-chain.** The test pool is kept at the oracle price with a price-limited swap; the demo reads each swap's fee from the `Swap` event | [`pool-keeper.service.ts`](backend/src/chain/pool-keeper.service.ts#L67), [`score-flow.ts`](backend/scripts/score-flow.ts#L204-L209) |
+
+The contracts compile against `@uniswap/v4-core` and the tests run against Uniswap's own compiled `PoolManager`. On Sepolia the trades go through Uniswap's deployed `PoolManager` at [`0xE03A1074c86CFeDd5C142C4F04F1a1536e203543`](https://sepolia.etherscan.io/address/0xE03A1074c86CFeDd5C142C4F04F1a1536e203543), in a pool Axion created with test tokens. Public Sepolia pools were not used: at the time of writing their ETH/USDC price was about 33 times the market price, so an oracle-checked trade could not pass honestly.
+
+Notes on building this are in [FEEDBACK.md](FEEDBACK.md).
 
 ## Gas
 
@@ -162,7 +211,7 @@ More detail is in [contracts/README.md](contracts/README.md).
 
 ## Sepolia deployment
 
-Deployed on Sepolia (chain ID 11155111) on 6 December 2026, starting at block 12,281,469. The addresses are also in [contracts/deployments/sepolia.json](contracts/deployments/sepolia.json), which the backend reads.
+Deployed on Sepolia (chain ID 11155111) on 6 December 2026, starting at block 12,281,469. `ScoreBond`, `AxionAgentHook` and the hooked pool were added the same day at block 12,282,159. The addresses are also in [contracts/deployments/sepolia.json](contracts/deployments/sepolia.json), which the backend reads.
 
 | Contract | Role | Address | Deployment |
 |---|---|---|---|
@@ -174,24 +223,30 @@ Deployed on Sepolia (chain ID 11155111) on 6 December 2026, starting at block 12
 | `AxionFactory` | Deploys accounts and hands out names | [`0x31b91678170D378407a1167a5f49B7D005cd1Af0`](https://sepolia.etherscan.io/address/0x31b91678170D378407a1167a5f49B7D005cd1Af0) | [`0xb582a9d9…78d8ae`](https://sepolia.etherscan.io/tx/0xb582a9d96be7ee3e757efbee3b7e3760a2dfb1d10a8a58cfa98df8a34978d8ae) |
 | `FeedOracle` | Test price feed for the minimum-output floor | [`0xB73Dfc03c7d0Dd6447e8178307A79b0C53B2bCb9`](https://sepolia.etherscan.io/address/0xB73Dfc03c7d0Dd6447e8178307A79b0C53B2bCb9) | [`0xe70e8509…706293`](https://sepolia.etherscan.io/tx/0xe70e8509d28ebfe5ddf501a101ea02a852327ae014e357db590260e421706293) |
 | Test USDC | Mintable test token | [`0x3926A1DC788fd15550C642877f71Aab100D57030`](https://sepolia.etherscan.io/address/0x3926A1DC788fd15550C642877f71Aab100D57030) | [`0x6c42b74c…b279c7`](https://sepolia.etherscan.io/tx/0x6c42b74c384a65e357fe6f0c04f335c57f3e57f420ee64d2df5c4ca3dfb279c7) |
+| `ScoreBond` | Bonded, challengeable scores; the only writer of `axion.score` | [`0x3d735a04fBBf33C4f32592d6aec8c7f43492DD2b`](https://sepolia.etherscan.io/address/0x3d735a04fBBf33C4f32592d6aec8c7f43492DD2b) | [`0xa7783e82…22acd8`](https://sepolia.etherscan.io/tx/0xa7783e824dba76aac4015b9a0024f50944ddd855bd422c6a7e42cdb40022acd8) |
+| `AxionAgentHook` | Sets each swap's LP fee from the swapper's score tier | [`0x340B4A1c926A90024158d27E159c3d446A0a4080`](https://sepolia.etherscan.io/address/0x340B4A1c926A90024158d27E159c3d446A0a4080) | [`0x93317d43…b6fdeb`](https://sepolia.etherscan.io/tx/0x93317d43a856c58aba07a7a20ec2a6c6f6e4b517a48f53020712b2668bb6fdeb) |
 | Test WETH | Mintable test token | [`0xd83Ec3a735554DF5Be2e844875B9b0F4E9F1E3BE`](https://sepolia.etherscan.io/address/0xd83Ec3a735554DF5Be2e844875B9b0F4E9F1E3BE) | [`0x02715425…8642ac`](https://sepolia.etherscan.io/tx/0x027154259341172a85289829c95f738a65f0fe5161f787cdf985a6fc988642ac) |
 
 **Uniswap v4.** Trades run on Uniswap's own `PoolManager` on Sepolia, [`0xE03A1074c86CFeDd5C142C4F04F1a1536e203543`](https://sepolia.etherscan.io/address/0xE03A1074c86CFeDd5C142C4F04F1a1536e203543).
 
-| | |
-|---|---|
-| Pool | Test USDC / test WETH, 0.3% fee, tick spacing 60, no hook |
-| Pool ID | `0x6d13f362fa9634e466f374117b65b622b397d5eb72ba48f267aff3d3a063d73b` |
-| Pool created | [`0x667b2098…dd6dc6`](https://sepolia.etherscan.io/tx/0x667b2098e1f3f59e34ac8a853f238050d2747dbae84702c284af0dba92dd6dc6) |
-| Liquidity added | [`0xaefae69b…f171fb`](https://sepolia.etherscan.io/tx/0xaefae69bea0320a7e629f9e86f84e2c23abad08856ac0606e8fb903ee0f171fb) |
+| | Current pool | First pool (legacy) |
+|---|---|---|
+| Pool | Test USDC / test WETH, dynamic fee set by `AxionAgentHook`, tick spacing 60 | Test USDC / test WETH, 0.3% fee, tick spacing 60, no hook |
+| Pool ID | `0xa90ea84a925e24d9c72064a78d8ac4c0c0e0769a6d432b5a3bc3c31e56d899d6` | `0x6d13f362fa9634e466f374117b65b622b397d5eb72ba48f267aff3d3a063d73b` |
+| Pool created | [`0x7e5adaf2…4ac58a`](https://sepolia.etherscan.io/tx/0x7e5adaf2259aa652be337070e2de98ffd2f83b1ddb927c33bfda1b2fcc4ac58a) | [`0x667b2098…dd6dc6`](https://sepolia.etherscan.io/tx/0x667b2098e1f3f59e34ac8a853f238050d2747dbae84702c284af0dba92dd6dc6) |
+| Liquidity added | [`0xefaff9d8…66c946`](https://sepolia.etherscan.io/tx/0xefaff9d86024a179bb17034315e60332ca38858fe6e53349fa92e05cf866c946) | [`0xaefae69b…f171fb`](https://sepolia.etherscan.io/tx/0xaefae69bea0320a7e629f9e86f84e2c23abad08856ac0606e8fb903ee0f171fb) |
+
+New agents trade in the current pool. An agent created before it keeps the first pool's ID in its mandate, so its trades are rejected with `POOL_NOT_ALLOWED` until its owner saves the mandate again.
+
+`ScoreBond` runs with a 25 USDC bond, a one-hour challenge window, a committee of five Axion accounts with three votes deciding, and scores valid for seven days. `resolver.scoreWriter()` returns `ScoreBond`, and nobody can change it.
 
 **ENS.** `axion.eth` is registered in ENSv2 on Sepolia ([`0x33efa2ed…1ef03b`](https://sepolia.etherscan.io/tx/0x33efa2ed083ef0194dffd017e5190c10cfffee8a9be393a9ac2e1e03701ef03b)). Subnames such as `trader.alice.axion.eth` are owned in `AxionRegistry` and answered by `AxionResolver` through ENSIP-10 wildcard resolution. The name is owned by `AxionNameHolder` at [`0xc8cAb8D7B8308A22E19eAA0Cb1B9381947b15851`](https://sepolia.etherscan.io/address/0xc8cAb8D7B8308A22E19eAA0Cb1B9381947b15851) (deployed in [`0xdc88337e…eefa01`](https://sepolia.etherscan.io/tx/0xdc88337e76eefcac98740730407f224c93f02cc4072fc42b42fbaa39efeefa01)), not by a key.
 
-The whole deployment used 50,834,961 gas. To reproduce it, or to run the demo path end to end, see [SEPOLIA.md](SEPOLIA.md).
+The first deployment used 50,834,961 gas, and the `ScoreBond`, hook and pool deployment another 17,196,461. To reproduce it, or to run the demo path end to end, see [SEPOLIA.md](SEPOLIA.md).
 
 ### Demo run on Sepolia
 
-One run of the full path, made by `backend/scripts/sepolia-flow.ts` on 6 December 2026. The wallet is [`0xc169635817b23C031c50F8DcdABa29Af3179F0bE`](https://sepolia.etherscan.io/address/0xc169635817b23C031c50F8DcdABa29Af3179F0bE), named `demo-mlntsp.axion.eth`; its agent is `trader.demo-mlntsp.axion.eth`.
+One run of the full path, made by `backend/scripts/sepolia-flow.ts` on 6 December 2026. The wallet is [`0xc169635817b23C031c50F8DcdABa29Af3179F0bE`](https://sepolia.etherscan.io/address/0xc169635817b23C031c50F8DcdABa29Af3179F0bE), named `demo-mlntsp.axion.eth`; its agent is `trader.demo-mlntsp.axion.eth`. The run used the first pool, before `ScoreBond` and the hook were deployed.
 
 | # | Step | Transaction | Gas |
 |---|---|---|---|
@@ -208,8 +263,8 @@ ENS's Universal Resolver on Sepolia returns `paused` for the `axion.status` text
 
 | Folder | What is in it |
 |---|---|
-| [shared/](shared/) | The protocol in one place: intents, mandates, policy rules, ENS record keys, SLH-DSA signing and sign-in. Imported by the backend and frontend, mirrored by the contracts |
-| [contracts/](contracts/) | Foundry project: `SlhDsaSha2_128s` verifier, `AxionAccount`, `AxionFactory`, `AxionResolver` and the oracles |
+| [shared/](shared/) | The protocol in one place: intents, mandates, policy rules, ENS record keys, the agent identity records, the scorer, SLH-DSA signing and sign-in. Imported by the backend and frontend, mirrored by the contracts |
+| [contracts/](contracts/) | Foundry project: `SlhDsaSha2_128s` verifier, `AxionAccount`, `AxionFactory`, `AxionResolver`, `ScoreBond`, `AxionAgentHook` and the oracles |
 | [backend/](backend/) | NestJS service: market data, strategies, backtests, LLM planner, risk gate, paper and live trading, relayer and indexer |
 | [frontend/](frontend/) | Next.js app: wallet creation, dashboard, agent setup, swap, live activity feed and the public verifier page |
 | [plan.MD](plan.MD) | The build plan and protocol notes |
@@ -274,7 +329,9 @@ cd backend && npm test
 | Agent: strategies, backtests, LLM planner, risk gate, paper and live trading | Done |
 | Frontend: wallet, dashboard, agent setup, live feed | Done |
 | Public verifier page | Done: reads the registry, resolver and account on-chain |
-| ScoreBond and AxionAgentHook | In progress |
+| Scorer, ScoreBond and AxionAgentHook | [Deployed on Sepolia](#sepolia-deployment). The full post, challenge, slash and finalize path is tested on a fork of Sepolia; it has not been run on Sepolia itself yet, so no score is posted there |
+| Agent identity records (ENSIP-25, 26, 28, 31), ERC-8004 registration, fleet view | Built and tested on a local chain; the ERC-8004 step is checked on a fork of Sepolia. No agent on Sepolia carries these records yet |
+| Verifier page: score panel, in-browser re-run, Challenge | Built. The panel is checked against a fork; the re-run and Challenge buttons have not been clicked in a browser yet |
 
 ## Credits
 

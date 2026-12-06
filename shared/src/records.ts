@@ -1,6 +1,7 @@
 import { encodeFunctionData, keccak256, stringToBytes, type Address, type Hex } from "viem";
 import { ensRegistryAbi, resolverAbi } from "./abi.js";
 import { encodeModelRecord, ENS_KEYS, type ModelRecord } from "./ens.js";
+import { type AgentProfile, profileCalls } from "./identity.js";
 import { encodeMandate, type Mandate } from "./mandate.js";
 import type { Call } from "./operations.js";
 import type { AgentStatus } from "./policy.js";
@@ -37,10 +38,14 @@ const setData = (resolver: Address, node: Hex, key: string, value: Hex): Call =>
   data: encodeFunctionData({ abi: resolverAbi, functionName: "setData", args: [node, key, value] }),
 });
 
-/** Creates `<label>.<parent>` owned by the account and writes key, mandate, status and model. */
+/**
+ * Creates `<label>.<parent>` owned by the account and writes key, mandate, status and model.
+ * The name's address is set to the account, so paying the agent's name pays the account it
+ * trades from. The profile (see identity.ts) is written only where given.
+ */
 export function agentSetupCalls(
   r: AgentRecords,
-  p: { publicKey: Hex; mandate: Mandate; model: ModelRecord; status?: AgentStatus },
+  p: { publicKey: Hex; mandate: Mandate; model: ModelRecord; status?: AgentStatus; profile?: AgentProfile },
 ): Call[] {
   const node = agentNodeOf(r.parentNode, r.label);
   return [
@@ -57,6 +62,12 @@ export function agentSetupCalls(
     setData(r.resolver, node, ENS_KEYS.policy, encodeMandate(p.mandate)),
     setText(r.resolver, node, ENS_KEYS.status, p.status ?? "active"),
     setText(r.resolver, node, ENS_KEYS.model, encodeModelRecord(p.model)),
+    {
+      target: r.resolver,
+      value: 0n,
+      data: encodeFunctionData({ abi: resolverAbi, functionName: "setAddr", args: [node, r.account] }),
+    },
+    ...(p.profile ? profileCalls(r.resolver, node, p.profile) : []),
   ];
 }
 

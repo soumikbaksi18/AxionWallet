@@ -7,6 +7,7 @@ import { Prism } from "@/components/fx/prism";
 import { Icon } from "@/components/ui/icon";
 import { API } from "@/lib/api";
 import { short } from "@/lib/pq";
+import { ScorePanel, type Scoring } from "./score-panel";
 
 /** What GET /verify/:name returns: every field is read from the chain at request time. */
 type AccountInfo = { address: string; ownerKey: string; node: string | null };
@@ -52,6 +53,7 @@ type Lookup = {
   owner: string;
   kind: "agent" | "account" | "name" | "root";
   account?: AccountInfo | null;
+  fleet?: { name: string; node: string; status: "active" | "paused" | "revoked"; model: string | null; score: string | null }[];
   agent?: {
     parentName: string;
     parentIsAccountName: boolean;
@@ -61,12 +63,19 @@ type Lookup = {
     statusRaw: string;
     model: string | null;
     lastAction: string | null;
+    payTo: string | null;
+    description: string | null;
+    web: string | null;
+    payIn: { raw: string; label: string | null } | null;
+    accounts: { account: string; chainId: number; expiresAt: number | null; consented: boolean; isNameOwner: boolean }[];
+    registry: { registry: string; agentId: string; holder: string | null; nameConfirms: boolean; entryNamesIt: boolean; verified: boolean } | null;
     score: string | null;
     policyRaw: string;
     mandate: Mandate | null;
     nonce: string | null;
     ledger: { actionsThisHour: number; spentTodayUsd: number; deployedUsd: number } | null;
   };
+  scoring?: Scoring | null;
   events?: AgentEvent[];
 };
 
@@ -191,7 +200,7 @@ export default function VerifyPage() {
         {resolving ? (
           <div className="panel scan relative overflow-hidden p-8">
             <p className="shimmer text-[15px]">Reading {query} from ENS…</p>
-            <p className="mono mt-2 text-[12px] text-white/40">owner · axion.pqkey · axion.policy · axion.status · axion.score</p>
+            <p className="mono mt-2 text-[12px] text-white/40">owner · axion.pqkey · axion.policy · axion.status · axion.score · ScoreBond</p>
           </div>
         ) : null}
 
@@ -276,6 +285,26 @@ function Result({ r, onResolve }: { r: Lookup; onResolve: (name: string) => void
               Look up trader.{r.name} <Icon name="arrow-right" size={14} />
             </button>
           ) : null}
+          {r.fleet && r.fleet.length > 0 ? (
+            <div className="mt-6 max-w-[640px]">
+              <p className="text-[12px] uppercase tracking-[0.14em] text-white/40">Agents under this name</p>
+              {r.fleet.map((f) => (
+                <button
+                  key={f.node}
+                  type="button"
+                  className="mt-2 flex w-full items-center justify-between gap-4 border-t border-white/[0.05] pt-3 text-left text-[12.5px] hover:text-white"
+                  onClick={() => onResolve(f.name)}
+                >
+                  <span className="mono min-w-0 truncate text-white/85">{f.name}</span>
+                  <span className={`shrink-0 ${f.status === "active" ? "text-white/70" : "text-[#ff8aa6]"}`}>
+                    {f.status}
+                    {f.model ? ` · ${f.model}` : ""}
+                    {f.score ? ` · score ${f.score}` : ""}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
           {r.account ? (
             <div className="mt-6 max-w-[640px]">
               <KV k="Account" v={r.account.address} href={explorer && `${explorer}/address/${r.account.address}`} />
@@ -326,6 +355,28 @@ function Result({ r, onResolve }: { r: Lookup; onResolve: (name: string) => void
           <KV k="Owner key" v={r.account ? `SLH-DSA · ${short(r.account.ownerKey, 6, 4)}` : "unknown"} />
           <KV k="Agent key" v={`SLH-DSA · ${short(a.pqKey, 6, 4)}`} />
           <KV k="Model" v={a.model ?? "not published"} />
+          <KV k="Pays to" v={a.payTo ? short(a.payTo, 8, 6) : "no address set"} href={a.payTo && explorer ? `${explorer}/address/${a.payTo}` : undefined} />
+          <KV k="Paid in" v={a.payIn ? (a.payIn.label ?? short(a.payIn.raw, 10, 8)) : "not published"} />
+          <KV
+            k="Agent registry"
+            v={a.registry ? `ERC-8004 #${a.registry.agentId} · ${a.registry.verified ? "verified both ways" : a.registry.nameConfirms ? "entry does not name this agent" : "not confirmed by the name"}` : "not registered"}
+            accent={!!a.registry && !a.registry.verified}
+            href={a.registry && explorer ? `${explorer}/nft/${a.registry.registry}/${a.registry.agentId}` : undefined}
+          />
+          {a.accounts.length === 0 ? (
+            <KV k="Operates" v="no account listed" />
+          ) : (
+            a.accounts.map((x) => (
+              <KV
+                key={x.account}
+                k="Operates"
+                v={`${short(x.account, 8, 6)} · ${x.consented ? `consent signed, until ${x.expiresAt ? new Date(x.expiresAt).toLocaleDateString() : "?"}` : "no valid consent"}`}
+                accent={!x.consented}
+                href={explorer ? `${explorer}/address/${x.account}` : undefined}
+              />
+            ))
+          )}
+          {a.description && <p className="mt-3 text-[13px] leading-relaxed text-white/55">{a.description}</p>}
         </Card>
 
         <Card title="Mandate" delay={70}>
@@ -357,13 +408,15 @@ function Result({ r, onResolve }: { r: Lookup; onResolve: (name: string) => void
           >
             <span className={`dot ${a.status === "active" ? "dot-pulse" : ""}`} /> {a.status}
           </span>
-          <KV k="Score" v={a.score ?? "none posted"} />
+          <KV k="Score" v={r.scoring?.scored ? `${r.scoring.tierName} tier, final` : r.scoring?.pending ? "posted, in its window" : "none final"} />
           <KV k="Signed actions" v={a.nonce ?? "—"} />
           <KV k="Spent today" v={a.ledger ? usd(a.ledger.spentTodayUsd) : "—"} />
           <KV k="Out in WETH" v={a.ledger ? usd(a.ledger.deployedUsd) : "—"} />
           <KV k="Last report" v={a.lastAction ?? "none"} />
         </Card>
       </div>
+
+      <ScorePanel name={r.name} score={a.score} scoring={r.scoring} explorer={explorer} onChanged={() => onResolve(r.name)} />
 
       <div className="panel rise overflow-hidden" style={{ animationDelay: "200ms" }}>
         <div className="panel-head">
