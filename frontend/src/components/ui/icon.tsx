@@ -74,6 +74,9 @@ const paths = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  puzzle: (
+    <path d="M10 3.5a2 2 0 014 0V5h4a1 1 0 011 1v4h-1.5a2 2 0 000 4H19v4a1 1 0 01-1 1h-4v-1.5a2 2 0 00-4 0V19H6a1 1 0 01-1-1v-4h1.5a2 2 0 000-4H5V6a1 1 0 011-1h4V3.5z" />
+  ),
   download: <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />,
   power: (
     <>
