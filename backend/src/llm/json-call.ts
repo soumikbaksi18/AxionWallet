@@ -40,13 +40,17 @@ export async function generateJson<S extends z.ZodType>(
     prompt: string;
     label: string;
     maxOutputTokens?: number;
+    modelLabel?: string;
   },
 ): Promise<{ value: z.infer<S>; repaired: boolean; text: string }> {
   const instructions = `${o.instructions}\n\nAnswer with one JSON object and nothing else. It must match this JSON Schema:\n${JSON.stringify(z.toJSONSchema(schema))}`;
+  const gateway = o.modelLabel?.startsWith('litellm/') ?? false;
+  const omitTemperature = gateway || o.modelLabel?.startsWith('anthropic/');
   const settings = {
     model: o.model,
     instructions,
-    temperature: 0.2,
+    temperature: omitTemperature ? undefined : 0.2,
+    ...(gateway ? { retry: false as const, abortSignal: AbortSignal.timeout(12_000) } : {}),
     maxOutputTokens: o.maxOutputTokens ?? 900,
     fallback: false as const,
   };

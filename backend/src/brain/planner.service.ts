@@ -72,6 +72,7 @@ export class PlannerService {
         planAnswerSchema,
         {
           model: resolved.model,
+          modelLabel: resolved.label,
           instructions: PLANNER_INSTRUCTIONS,
           prompt: plannerPrompt({
             regime,
@@ -107,7 +108,9 @@ export class PlannerService {
       const reason =
         e instanceof HttpException
           ? e.message
-          : `model call failed: ${(e as Error).message.slice(0, 200)}`;
+          : label.startsWith('litellm/')
+            ? 'the gateway could not provide a valid plan within its budget'
+            : `model call failed: ${(e as Error).message.slice(0, 200)}`;
       this.logger.warn(`Planning fell back to rules: ${reason}`);
       return this.fallback(base, board, label, reason);
     }

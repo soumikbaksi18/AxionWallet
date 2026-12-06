@@ -11,6 +11,7 @@ const DEFAULT_MODEL: Record<Env['LLM_PROVIDER'], string> = {
   sarvam: 'sarvam-105b',
   openai: 'gpt-5-mini',
   anthropic: 'claude-haiku-5-5',
+  litellm: 'axion-primary',
 };
 
 type ServerLlmEnv = Pick<
@@ -23,6 +24,8 @@ type ServerLlmEnv = Pick<
   | 'SARVAM_BASE_URL'
   | 'OPENAI_API_KEY'
   | 'ANTHROPIC_API_KEY'
+  | 'LITELLM_BASE_URL'
+  | 'LITELLM_VIRTUAL_KEY'
 >;
 
 /** The server's provider, endpoint, key and default model id. Null when no key is set. */
@@ -35,6 +38,10 @@ export type ServerLlm = {
 
 export function serverLlmFromEnv(env: ServerLlmEnv): ServerLlm | null {
   const provider = env.LLM_PROVIDER;
+  if (provider === 'litellm') {
+    if (!env.LITELLM_BASE_URL || !env.LITELLM_VIRTUAL_KEY) return null;
+    return { provider, baseUrl: env.LITELLM_BASE_URL, apiKey: env.LITELLM_VIRTUAL_KEY, modelId: env.LLM_MODEL ?? DEFAULT_MODEL.litellm };
+  }
   const apiKey = {
     deepseek: env.DEEPSEEK_API_KEY,
     sarvam: env.SARVAM_API_KEY,
@@ -84,6 +91,8 @@ export function llmEnv(
     'SARVAM_BASE_URL',
     'OPENAI_API_KEY',
     'ANTHROPIC_API_KEY',
+    'LITELLM_BASE_URL',
+    'LITELLM_VIRTUAL_KEY',
   ] as const;
   return Object.fromEntries(keys.map((k) => [k, config.get(k)])) as Parameters<
     typeof demoModelFromEnv

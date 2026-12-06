@@ -52,6 +52,7 @@ export class SupervisorService {
       label = resolved.label;
       const { value } = await generateJson(this.ai, supervisorAnswerSchema, {
         model: resolved.model,
+        modelLabel: resolved.label,
         instructions: SUPERVISOR_INSTRUCTIONS,
         prompt: supervisorPrompt(p),
         label: 'agent-supervise',
@@ -64,7 +65,9 @@ export class SupervisorService {
         fallback: false,
       };
     } catch (e) {
-      const reason = (e as Error).message.slice(0, 200);
+      const reason = label.startsWith('litellm/')
+        ? 'the gateway could not provide a valid review within its budget'
+        : (e as Error).message.slice(0, 200);
       this.logger.warn(`Supervisor kept the position: ${reason}`);
       return {
         action: 'KEEP',

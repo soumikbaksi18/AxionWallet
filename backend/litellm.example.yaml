@@ -1,0 +1,25 @@
+# Set the two model IDs to provider-qualified routes available in your accounts.
+model_list:
+  - model_name: axion-primary
+    litellm_params:
+      model: os.environ/AXION_GEMINI_MODEL
+      api_key: os.environ/GEMINI_API_KEY
+      timeout: 4
+  - model_name: axion-backup
+    litellm_params:
+      model: os.environ/AXION_CLAUDE_MODEL
+      api_key: os.environ/ANTHROPIC_API_KEY
+      timeout: 4
+
+router_settings:
+  num_retries: 0
+  max_fallbacks: 1
+  fallbacks:
+    - axion-primary: [axion-backup]
+
+litellm_settings:
+  drop_params: true
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL

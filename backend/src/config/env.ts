@@ -84,7 +84,7 @@ export const envSchema = z
 
     /** The server's own model, used by agents whose owner added no key. */
     LLM_PROVIDER: z
-      .enum(['deepseek', 'sarvam', 'openai', 'anthropic'])
+      .enum(['deepseek', 'sarvam', 'openai', 'anthropic', 'litellm'])
       .default('deepseek'),
     LLM_MODEL: optional(),
     DEEPSEEK_API_KEY: optional(),
@@ -93,6 +93,16 @@ export const envSchema = z
     SARVAM_BASE_URL: z.string().url().default('https://api.sarvam.ai/v2'),
     OPENAI_API_KEY: optional(),
     ANTHROPIC_API_KEY: optional(),
+    LITELLM_BASE_URL: optional().refine((v) => {
+      if (!v) return true;
+      try {
+        const url = new URL(v);
+        return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash;
+      } catch {
+        return false;
+      }
+    }, 'must be an HTTPS OpenAI-compatible base URL without credentials'),
+    LITELLM_VIRTUAL_KEY: optional(),
     /** Model calls per account per UTC day on the server's own key. */
     DEMO_LLM_CALLS_PER_DAY: z.coerce.number().int().min(0).default(40),
 
@@ -112,6 +122,11 @@ export const envSchema = z
     OBSERVE_APP_SECRET: optional(),
   })
   .superRefine((env, ctx) => {
+    if (env.LLM_PROVIDER === 'litellm') {
+      for (const key of ['LITELLM_BASE_URL', 'LITELLM_VIRTUAL_KEY'] as const) {
+        if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: 'required for LiteLLM' });
+      }
+    }
     if (
       env.RELAYER_PRIVATE_KEY &&
       !/^0x[0-9a-fA-F]{64}$/.test(env.RELAYER_PRIVATE_KEY)

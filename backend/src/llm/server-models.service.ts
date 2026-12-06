@@ -72,6 +72,7 @@ export class ServerModels {
 
   async isUsable(id: string): Promise<boolean> {
     if (id === this.defaultId) return true;
+    if (this.server?.provider === 'litellm') return false;
     return (await this.list()).some((m) => m.id === id && m.usable);
   }
 
@@ -93,7 +94,9 @@ export class ServerModels {
     try {
       models = LISTS_MODELS.has(s.provider)
         ? await this.remote(s)
-        : PROVIDERS[s.provider].models.map((id) => basic(id));
+        : s.provider === 'litellm'
+          ? []
+          : PROVIDERS[s.provider].models.map((id) => basic(id));
     } catch (e) {
       this.logger.warn(
         `Could not list ${s.provider} models: ${(e as Error).message}`,
