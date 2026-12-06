@@ -64,7 +64,7 @@ export class Indexer implements OnModuleDestroy {
 
   @Interval(4_000)
   async tick(): Promise<void> {
-    if (!this.wanted || !this.chain.enabled || this.running) return;
+    if (!this.wanted || !this.chain.readEnabled || this.running) return;
     this.running = true;
     try {
       await this.sync();
@@ -77,7 +77,7 @@ export class Indexer implements OnModuleDestroy {
 
   /** Indexes up to the chain head. Returns the next block to read. */
   async sync(): Promise<bigint> {
-    const { deployment: d, client } = this.chain.require();
+    const { deployment: d, client } = this.chain.requireRead();
     let from = await this.cursor(BigInt(d.startBlock));
     const head = await client.getBlockNumber();
     while (from <= head) {
@@ -156,7 +156,7 @@ export class Indexer implements OnModuleDestroy {
     const key = address.toLowerCase();
     const known = this.accountCache.get(key);
     if (known !== undefined) return known;
-    const { deployment: d, client } = this.chain.require();
+    const { deployment: d, client } = this.chain.requireRead();
     const yes = await client.readContract({
       address: d.factory,
       abi: factoryAbi,

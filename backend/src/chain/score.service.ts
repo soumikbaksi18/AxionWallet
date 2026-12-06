@@ -49,12 +49,12 @@ export class ScoreService {
   }
 
   get enabled(): boolean {
-    return this.chain.enabled && !!this.chain.deployment?.scoreBond;
+    return this.chain.readEnabled && !!this.chain.deployment?.scoreBond;
   }
 
   /** What the scorer in @axion/shared needs to read this deployment. */
   source(): ScoreSource {
-    const { deployment: d } = this.chain.require();
+    const { deployment: d } = this.chain.requireRead();
     return {
       client: this.logs!,
       ens: d.ens,
@@ -67,7 +67,7 @@ export class ScoreService {
 
   /** Null until Phase 6 is deployed. */
   async agent(agentNode: Hex, account: Address) {
-    const { deployment: d, client } = this.chain.require();
+    const { deployment: d, client } = this.chain.requireRead();
     if (!d.scoreBond) return null;
     const bond = { address: d.scoreBond, abi: scoreBondAbi } as const;
     const [status, standing, openId, bondAmount, window, maxAge, threshold, fee] =
@@ -132,7 +132,7 @@ export class ScoreService {
 
   /** One score record, with the payload it was posted with. */
   async score(scoreId: bigint) {
-    const { deployment: d, client } = this.chain.require();
+    const { deployment: d, client } = this.chain.requireRead();
     const bond = { address: d.scoreBond!, abi: scoreBondAbi } as const;
     const [s, window, payload] = await Promise.all([
       client.readContract({ ...bond, functionName: 'scores', args: [scoreId] }),

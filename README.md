@@ -320,6 +320,10 @@ cd contracts && forge test
 cd backend && npm test
 ```
 
+## Azure backend deployment
+
+The GitHub Actions pipeline builds and verifies release packages for Azure App Service. See the [Azure runbook](backend/AZURE.md) for OIDC, production deployment, and rollback.
+
 ## Status
 
 | Part | State |

@@ -35,6 +35,7 @@ export const envSchema = z
     PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
     CORS_ORIGINS: z.string().default('http://localhost:3000'),
     DATABASE_FILE: z.string().default('data/axion.db'),
+    DATABASE_JOURNAL_MODE: z.enum(['wal', 'delete']).default('wal'),
 
     JWT_SECRET: optional(),
     /** base64 of 32 random bytes: encrypts users' LLM keys at rest. */

@@ -1,0 +1,7 @@
+# Exact historical findings for an Anvil account and synthetic test fixtures.
+0516800d1d729163ca50a1fcde86f75e231981b3:backend/test/live.e2e-spec.ts:generic-api-key:46
+0516800d1d729163ca50a1fcde86f75e231981b3:shared/test/records.spec.ts:generic-api-key:23
+5ce5179d681f77417cbe41cc8a04f6996aec025e:backend/test/app.e2e-spec.ts:generic-api-key:141
+# Earlier verifier mock and the NestJS starter README badge.
+7f45768b10ae95862080342346e36f2ab010e4ac:frontend/src/app/verify/page.tsx:generic-api-key:38
+f879f41e964ac75ba9a63e2db2323ade9316bea6:backend/README.md:generic-api-key:5

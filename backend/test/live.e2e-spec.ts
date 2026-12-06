@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   type INestApplication,
+  ServiceUnavailableException,
   StandardSchemaValidationPipe,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -25,10 +26,11 @@ import {
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { type Address, createPublicClient, type Hex, http, toHex } from 'viem';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { LiveExecutor } from '../src/agents/live-executor.service.js';
 import { PaperTrader } from '../src/agents/paper-trader.service.js';
 import { AgentsRepository } from '../src/agents/agents.repository.js';
+import { ChainService } from '../src/chain/chain.service.js';
 import { Indexer } from '../src/chain/indexer.service.js';
 import { MarketService } from '../src/market/market.service.js';
 import { series } from './candles.js';
@@ -357,6 +359,30 @@ describe.skipIf(!RPC || !existsSync(DEPLOYMENT))('Live trading (anvil)', () => {
       .set(auth())
       .expect(409);
   }, 60_000);
+
+  it('serves agent identity and the account fleet without a relayer', async () => {
+    const chain = app.get(ChainService);
+    const enabled = vi.spyOn(chain, 'enabled', 'get').mockReturnValue(false);
+    const writeClient = vi.spyOn(chain, 'require').mockImplementation(() => {
+      throw new ServiceUnavailableException('No relayer configured');
+    });
+    try {
+      const { body: chainConfig } = await request(server).get('/chain').expect(200);
+      expect(chainConfig.live).toBe(false);
+      const agentName = `trader.${ensName}`;
+      const { body: resolved } = await request(server)
+        .get(`/verify/${agentName}`)
+        .expect(200);
+      expect(resolved.agent.status).toBe('active');
+      const { body: owner } = await request(server)
+        .get(`/verify/${ensName}`)
+        .expect(200);
+      expect(owner.fleet).toContainEqual(expect.objectContaining({ name: agentName }));
+    } finally {
+      writeClient.mockRestore();
+      enabled.mockRestore();
+    }
+  });
 
   it('buys on-chain with an agent-signed intent at the bar close', async () => {
     await step(Date.now());

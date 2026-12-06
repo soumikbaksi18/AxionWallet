@@ -1,0 +1,356 @@
+name: Axion CI and Azure release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback_run_id:
+        description: Successful production deployment run ID to roll back to (optional)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  workflow-checks:
+    name: Workflow and secret checks
+    if: inputs.rollback_run_id == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate workflows and shell
+        run: |
+          set -euo pipefail
+          lint="$(mktemp -d)"
+          trap 'rm -rf -- "$lint"' EXIT
+          curl --fail --silent --show-error --location --retry 3 \
+            'https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz' \
+            --output "$lint/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $lint/actionlint.tar.gz" | sha256sum --check
+          tar -xzf "$lint/actionlint.tar.gz" -C "$lint" actionlint
+          "$lint/actionlint" -color=false
+          shellcheck backend/scripts/package-azure.sh
+      - name: Scan changed commits for secrets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          scanner="$(mktemp -d)"
+          trap 'rm -rf -- "$scanner"' EXIT
+          curl --fail --silent --show-error --location --retry 3 \
+            'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz' \
+            --output "$scanner/gitleaks.tar.gz"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $scanner/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$scanner/gitleaks.tar.gz" -C "$scanner" gitleaks
+          if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$BASE_SHA^{commit}"; then
+            range="$BASE_SHA..$GITHUB_SHA"
+          else
+            range="$GITHUB_SHA"
+          fi
+          "$scanner/gitleaks" git --redact=100 --no-banner --log-opts="$range" .
+
+  backend:
+    name: Backend and shared
+    if: inputs.rollback_run_id == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            shared/package-lock.json
+            backend/package-lock.json
+      - name: Build and test shared and backend packages
+        run: |
+          npm --prefix shared ci --no-audit --no-fund
+          npm --prefix shared run build
+          npm --prefix shared run typecheck
+          npm --prefix shared test
+          npm --prefix backend ci --no-audit --no-fund
+          npm --prefix backend run build
+          npm --prefix backend run lint
+          npm --prefix backend test
+      - name: Build the App Service release bundle
+        run: bash backend/scripts/package-azure.sh "$RUNNER_TEMP/release" "$GITHUB_SHA"
+      - name: Boot the production bundle and verify its version
+        run: |
+          set -euo pipefail
+          release_dir="$RUNNER_TEMP/release"
+          smoke_dir="$(mktemp -d)"
+          (
+            cd "$release_dir"
+            sha256sum --check axion-backend.zip.sha256
+          )
+          unzip -q "$release_dir/axion-backend.zip" -d "$smoke_dir"
+          (
+            cd "$smoke_dir/backend"
+            export NODE_ENV=production PORT=4000 CHAIN_ID=11155111
+            export DATABASE_FILE="$smoke_dir/axion.db" DATABASE_JOURNAL_MODE=delete
+            JWT_SECRET="$(openssl rand -base64 48)"
+            KEY_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+            export JWT_SECRET KEY_ENCRYPTION_KEY
+            exec node dist/main.js
+          ) > "$smoke_dir/app.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; rm -rf -- "$smoke_dir"' EXIT
+          for _ in {1..30}; do
+            if curl --fail --silent --max-time 2 http://127.0.0.1:4000/health |
+              jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .release == $sha' >/dev/null
+            then
+              curl --fail --silent http://127.0.0.1:4000/chain |
+                jq -e '.chainId == 11155111 and .live == false' >/dev/null
+              exit 0
+            fi
+            kill -0 "$app_pid" 2>/dev/null || break
+            sleep 1
+          done
+          cat "$smoke_dir/app.log"
+          exit 1
+      - name: Retain the verified release and checksum
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: axion-backend-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/release/axion-backend.zip
+            ${{ runner.temp }}/release/axion-backend.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  contracts:
+    name: Foundry and Anvil integration
+    if: inputs.rollback_run_id == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            shared/package-lock.json
+            backend/package-lock.json
+            contracts/package-lock.json
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
+        with:
+          version: v1.7.1
+          cache: false
+      - name: Install dependencies and run Solidity tests
+        run: |
+          npm --prefix shared ci --no-audit --no-fund
+          npm --prefix shared run build
+          npm --prefix contracts ci --no-audit --no-fund
+          (cd contracts && forge test)
+          npm --prefix backend ci --no-audit --no-fund
+      - name: Deploy to isolated Anvil and run the backend E2E suite
+        env:
+          LIVE_RPC_URL: http://127.0.0.1:18545
+        run: |
+          set -euo pipefail
+          anvil --host 127.0.0.1 --port 18545 --chain-id 31337 --silent > "$RUNNER_TEMP/anvil.log" 2>&1 &
+          anvil_pid=$!
+          trap 'kill "$anvil_pid" 2>/dev/null || true' EXIT
+          for _ in {1..20}; do
+            if cast chain-id --rpc-url "$LIVE_RPC_URL" >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          sender="$(cast rpc --rpc-url "$LIVE_RPC_URL" eth_accounts | jq -er '.[0]')"
+          (cd contracts && forge script script/DeployLocal.s.sol --rpc-url "$LIVE_RPC_URL" \
+            --broadcast --unlocked --sender "$sender")
+          npm --prefix backend run test:e2e
+
+  frontend:
+    name: Frontend lint and build
+    if: inputs.rollback_run_id == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            shared/package-lock.json
+            frontend/package-lock.json
+      - name: Lint and compile the frontend against the shared package
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          npm --prefix shared ci --no-audit --no-fund
+          npm --prefix shared run build
+          npm --prefix frontend ci --no-audit --no-fund
+          npm --prefix frontend run lint
+          npm --prefix frontend run build
+
+  release-source:
+    name: Select the release artifact
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.AZURE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run_id: ${{ steps.select.outputs.run_id }}
+      sha: ${{ steps.select.outputs.sha }}
+      artifact: ${{ steps.select.outputs.artifact }}
+    steps:
+      - name: Resolve the current build or a previously deployed release
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLLBACK_RUN_ID: ${{ inputs.rollback_run_id }}
+        run: |
+          set -euo pipefail
+          run_id="$GITHUB_RUN_ID"
+          sha="$GITHUB_SHA"
+          attempt="$GITHUB_RUN_ATTEMPT"
+          if [[ -n "$ROLLBACK_RUN_ID" ]]; then
+            [[ "$ROLLBACK_RUN_ID" =~ ^[0-9]+$ ]] || { echo 'Expected a numeric run ID' >&2; exit 1; }
+            run_id="$ROLLBACK_RUN_ID"
+            run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")"
+            sha="$(jq -er --arg repo "$GITHUB_REPOSITORY" '
+              select(.repository.full_name == $repo and .head_repository.full_name == $repo
+                and .path == ".github/workflows/azure.yml" and .head_branch == "main"
+                and (.event == "push" or .event == "workflow_dispatch") and .conclusion == "success")
+              | .head_sha
+            ' <<< "$run")"
+            attempt="$(jq -er '.run_attempt | numbers' <<< "$run")"
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/attempts/$attempt/jobs" \
+              --jq '.jobs[] | select(.name == "Deploy to Azure" and .conclusion == "success") | .id' |
+              grep -Eq '^[0-9]+$'
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?name=axion-backend-$sha-$attempt" \
+              --jq '.artifacts[] | select(.expired == false) | .id' | grep -Eq '^[0-9]+$'
+          fi
+          [[ "$sha" =~ ^[a-f0-9]{40}$ && "$attempt" =~ ^[0-9]+$ ]]
+          printf 'run_id=%s\nsha=%s\nartifact=axion-backend-%s-%s\n' \
+            "$run_id" "$sha" "$sha" "$attempt" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy to Azure
+    needs: [workflow-checks, backend, contracts, frontend, release-source]
+    if: >-
+      !cancelled() && needs.release-source.result == 'success' &&
+      (inputs.rollback_run_id != '' ||
+        (needs.workflow-checks.result == 'success' && needs.backend.result == 'success' &&
+         needs.contracts.result == 'success' && needs.frontend.result == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    concurrency:
+      group: axion-azure-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: ${{ steps.target.outputs.url }}
+    env:
+      APP_NAME: ${{ vars.AZURE_APP_NAME }}
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      RELEASE_SHA: ${{ needs.release-source.outputs.sha }}
+      RELEASE_RUN_ID: ${{ needs.release-source.outputs.run_id }}
+      ROLLBACK_RUN_ID: ${{ inputs.rollback_run_id }}
+      VERIFY_AGENT: ${{ vars.AZURE_VERIFY_AGENT }}
+      FRONTEND_ORIGIN: ${{ vars.AXION_FRONTEND_ORIGIN }}
+    steps:
+      - name: Refuse stale forward deployments
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ROLLBACK_RUN_ID" ]]; then
+            latest="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+            if [[ "$RELEASE_SHA" != "$latest" ]]; then
+              echo "A newer main commit superseded $RELEASE_SHA. Deploy the latest passing run." >&2
+              exit 1
+            fi
+          fi
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ${{ needs.release-source.outputs.artifact }}
+          run-id: ${{ env.RELEASE_RUN_ID }}
+          github-token: ${{ github.token }}
+          path: release
+      - name: Check the package checksum and embedded release ID
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum --check axion-backend.zip.sha256
+          test "$(unzip -p axion-backend.zip backend/release-sha)" = "$RELEASE_SHA"
+      - name: Authenticate to Azure via GitHub OIDC
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Verify the App Service target
+        id: target
+        run: |
+          set -euo pipefail
+          : "${APP_NAME:?Set AZURE_APP_NAME in the production environment}"
+          : "${RESOURCE_GROUP:?Set AZURE_RESOURCE_GROUP in the production environment}"
+          : "${FRONTEND_ORIGIN:?Set AXION_FRONTEND_ORIGIN in the production environment}"
+          host="$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" --query defaultHostName -o tsv)"
+          [[ "$host" =~ ^[a-z0-9.-]+[.]azurewebsites[.]net$ ]]
+          printf 'url=https://%s\n' "$host" >> "$GITHUB_OUTPUT"
+          az webapp config appsettings list --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --query "[?name=='WEBSITE_RUN_FROM_PACKAGE'].value | [0]" -o tsv | grep -Fxq 1
+      - name: Deploy the verified package
+        run: |
+          az webapp deploy --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --src-path release/axion-backend.zip --type zip --timeout 300000 --output none
+      - name: Verify the release and production API
+        env:
+          APP_URL: ${{ steps.target.outputs.url }}
+        run: |
+          set -euo pipefail
+          checked=false
+          for _ in {1..36}; do
+            if curl --fail --silent --max-time 8 "$APP_URL/health" |
+              jq -e --arg sha "$RELEASE_SHA" '.status == "ok" and .release == $sha' >/dev/null
+            then
+              checked=true
+              break
+            fi
+            sleep 5
+          done
+          if [[ "$checked" != true ]]; then
+            echo "Production did not serve healthy release $RELEASE_SHA" >&2
+            exit 1
+          fi
+          response="$(mktemp)"
+          headers="$(mktemp)"
+          trap 'rm -f -- "$response" "$headers"' EXIT
+          curl --fail --silent --show-error --max-time 25 -H "Origin: $FRONTEND_ORIGIN" \
+            -D "$headers" -o "$response" "$APP_URL/chain"
+          jq -e '.chainId == 11155111 and .deployment.rootName == "axion.eth"' "$response" >/dev/null
+          tr -d '\r' < "$headers" | grep -Fixq "access-control-allow-origin: $FRONTEND_ORIGIN"
+          if [[ -n "$VERIFY_AGENT" ]]; then
+            [[ "$VERIFY_AGENT" =~ ^[a-z0-9.-]+[.]axion[.]eth$ ]]
+            curl --fail --silent --show-error --max-time 35 "$APP_URL/verify/$VERIFY_AGENT" |
+              jq -e --arg name "$VERIFY_AGENT" '.chainId == 11155111 and .name == $name and .kind == "agent"' >/dev/null
+          fi
+          printf 'Verified Azure release %s at %s. Artifact run %s.\n' \
+            "$RELEASE_SHA" "$APP_URL" "$RELEASE_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
