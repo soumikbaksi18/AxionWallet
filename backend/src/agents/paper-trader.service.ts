@@ -457,7 +457,8 @@ export class PaperTrader {
   } | null> {
     const { agent, state, now } = ctx;
     if (agent.mode === 'live') {
-      const r = await this.live.swap(agent, { ...p, now });
+      const inputAsOfMs = state.lastBarT || undefined;
+      const r = await this.live.swap(agent, { ...p, now, inputAsOfMs });
       if (r.kind === 'failed') {
         await this.record(
           ctx,

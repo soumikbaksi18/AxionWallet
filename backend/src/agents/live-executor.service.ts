@@ -1,6 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   accountAbi,
+  decisionReceiptDigest,
+  type DecisionReceiptV1,
+  intentToJson,
   type Intent,
   type Ledger,
   type RejectCode,
@@ -9,7 +12,7 @@ import {
   signIntent,
   type Verdict,
 } from '@axion/shared';
-import { type Address, type Hex, hexToBytes, parseEventLogs } from 'viem';
+import { type Address, type Hex, hexToBytes, keccak256, parseEventLogs, stringToHex } from 'viem';
 import { describeRevert } from '../chain/chain.service.js';
 import { ChainService } from '../chain/chain.service.js';
 import {
@@ -121,6 +124,7 @@ export class LiveExecutor {
       price: number;
       rationale: string;
       now: number;
+      inputAsOfMs?: number;
       /**
        * Send the intent even when the off-chain gate would refuse it, so the contract's own
        * verdict (a `Rejected` event) is recorded on-chain. Only the owner's test trade sets it.
@@ -133,7 +137,7 @@ export class LiveExecutor {
       const { deployment: d, client } = this.chain.require();
       await this.feeder.refresh().catch(() => undefined);
       await this.keeper.repeg().catch(() => undefined);
-      const snap = await this.snapshot(agent);
+      const [snap, observedBlock] = await Promise.all([this.snapshot(agent), client.getBlockNumber()]);
       const buy = p.side === 'buy';
       const want = buy ? usdUnits(p.usd) : wethUnits(p.qty);
       const held = buy ? snap.balances.usdc : snap.balances.weth;
@@ -173,6 +177,24 @@ export class LiveExecutor {
           ledger: snap.ledger,
           nonce: snap.nonce,
         };
+      const { rationaleHash: explanationHash, ...proposal } = intentToJson(intent);
+      const plan = agent.plan;
+      const receipt: DecisionReceiptV1 = {
+        version: 1,
+        chainId: d.chainId,
+        account: agent.account as Address,
+        proposal,
+        decidedAtMs: p.now,
+        inputAsOfMs: p.inputAsOfMs ?? null,
+        planHash: plan ? keccak256(stringToHex(JSON.stringify(plan))) : null,
+        strategy: plan?.strategy ?? null,
+        model: plan?.model ?? null,
+        source: p.force ? 'probe' : (plan?.source ?? 'unknown'),
+        observedBlock: observedBlock.toString(),
+        preflight: gated.verdict.ok ? 'allowed' : gated.verdict.code,
+        explanationHash,
+      };
+      intent = { ...intent, rationaleHash: decisionReceiptDigest(receipt) };
       const { signature } = signIntent(
         intent,
         { chainId: d.chainId, account: agent.account as Address },
@@ -183,7 +205,7 @@ export class LiveExecutor {
           kind: 'agent-intent',
           account: agent.account,
           agentId: agent.id,
-          request: { nonce: intent.nonce.toString(), side: p.side },
+          request: { nonce: intent.nonce.toString(), side: p.side, decisionDigest: intent.rationaleHash, decisionReceipt: receipt },
         },
         {
           address: agent.account as Address,

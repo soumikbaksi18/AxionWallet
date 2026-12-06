@@ -13,3 +13,5 @@ export * from "./deployment.js";
 export * from "./identity.js";
 export * from "./records.js";
 export * from "./score.js";
+
+export * from "./decision-receipt.js";

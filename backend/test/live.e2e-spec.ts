@@ -396,6 +396,19 @@ describe.skipIf(!RPC || !existsSync(DEPLOYMENT))('Live trading (anvil)', () => {
     expect(entry, JSON.stringify(decisions.items.slice(0, 3))).toBeDefined();
     expect(entry.summary).toMatch(/on-chain$/);
     expect(entry.data.tx).toMatch(/^0x[0-9a-f]{64}$/);
+    const digest = entry.data.intent.rationaleHash;
+    const { body: published } = await request(server)
+      .get(`/decision-receipts/${digest}`)
+      .expect(200);
+    expect(published.digest).toBe(digest);
+    expect(published.receipt).toMatchObject({
+      version: 1,
+      chainId: 31337,
+      account,
+      preflight: 'allowed',
+      proposal: { agentNode, nonce: entry.data.intent.nonce },
+    });
+    expect(published.transaction.hash).toBe(entry.data.tx);
 
     const weth = await client.readContract({
       address: deployment.weth,

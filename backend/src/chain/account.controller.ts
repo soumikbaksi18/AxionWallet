@@ -80,6 +80,14 @@ export class AccountController {
     return this.verifier.lookup(name);
   }
 
+  @Public()
+  @Get('decision-receipts/:digest')
+  decisionReceipt(@Param('digest') digest: string) {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(digest))
+      throw new NotFoundException('No published decision receipt');
+    return this.verifier.decisionReceipt(digest.toLowerCase() as `0x${string}`);
+  }
+
   /** One ScoreBond record with the payload it was posted with. */
   @Public()
   @Get('scores/:id')

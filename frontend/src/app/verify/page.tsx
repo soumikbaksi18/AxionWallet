@@ -39,6 +39,7 @@ type AgentEvent = {
   reason?: string;
   lastAction?: string;
   paused?: boolean;
+  decisionDigest?: string | null;
 };
 
 type Lookup = {
@@ -461,6 +462,10 @@ function Result({ r, onResolve }: { r: Lookup; onResolve: (name: string) => void
                         </a>
                       ) : (
                         short(e.txHash, 8, 6)
+                      )}
+                      {e.decisionDigest && (
+                        <a className="ml-3 underline underline-offset-4" href={`${API}/decision-receipts/${e.decisionDigest}`}
+                          target="_blank" rel="noreferrer">Decision receipt</a>
                       )}
                     </td>
                   </tr>

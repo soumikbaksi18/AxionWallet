@@ -20,6 +20,8 @@ import {
   parseAgentContext,
   parseRegistrationUri,
   decodeMandate,
+  decisionReceiptDigest,
+  type DecisionReceiptV1,
   ENS_KEYS,
   ensRegistryAbi,
   factoryAbi,
@@ -29,7 +31,7 @@ import {
   rejectCodeFromId,
   resolverAbi,
 } from '@axion/shared';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
   type Address,
   formatUnits,
@@ -40,7 +42,7 @@ import {
 } from 'viem';
 import { normalize } from 'viem/ens';
 import type { Database } from '../db/database.js';
-import { chainEvents } from '../db/schema.js';
+import { chainEvents, chainTxs } from '../db/schema.js';
 import { ChainService } from './chain.service.js';
 import { isDeployed } from './chain-reads.js';
 import { ScoreService } from './score.service.js';
@@ -443,6 +445,34 @@ export class VerifyService {
     }
   }
 
+  async decisionReceipt(digest: Hex) {
+    const [row] = await this.db
+      .select({ request: chainTxs.request, txHash: chainTxs.hash, status: chainTxs.status, block: chainTxs.blockNumber })
+      .from(chainTxs)
+      .where(and(eq(chainTxs.kind, 'agent-intent'), sql`json_extract(${chainTxs.request}, '$.decisionDigest') = ${digest}`))
+      .orderBy(desc(chainTxs.id))
+      .limit(1);
+    const receipt = row?.request?.decisionReceipt as DecisionReceiptV1 | undefined;
+    if (!row || !receipt || decisionReceiptDigest(receipt) !== digest)
+      throw new NotFoundException('No published decision receipt');
+    const indexed = row.txHash
+      ? await this.db.select().from(chainEvents).where(eq(chainEvents.txHash, row.txHash))
+      : [];
+    const event = indexed.find((r) =>
+      (r.name === 'Executed' || r.name === 'Rejected') &&
+      r.address.toLowerCase() === receipt.account.toLowerCase() &&
+      r.args.agentNode === receipt.proposal.agentNode &&
+      r.args.nonce === receipt.proposal.nonce &&
+      r.args.rationaleHash === digest
+    );
+    return {
+      digest,
+      receipt,
+      transaction: { hash: row.txHash, status: row.status, block: row.block },
+      outcome: event?.name ?? (row.status === 'confirmed' ? 'awaiting-index' : row.status),
+    };
+  }
+
   /** The agent's latest Executed, Rejected and AgentReported events, newest first. */
   private async events(
     account: Address,
@@ -455,10 +485,15 @@ export class VerifyService {
       .where(eq(chainEvents.address, account))
       .orderBy(desc(chainEvents.id))
       .limit(EVENTS_SCANNED);
-    return rows
+    const visible = rows
       .filter((r) => AGENT_EVENTS.has(r.name) && r.args.agentNode === node)
-      .slice(0, EVENTS_SHOWN)
-      .map((r) => {
+      .slice(0, EVENTS_SHOWN);
+    const attempts = visible.length
+      ? await this.db.select({ hash: chainTxs.hash, request: chainTxs.request }).from(chainTxs)
+          .where(and(eq(chainTxs.kind, 'agent-intent'), inArray(chainTxs.hash, visible.map((r) => r.txHash))))
+      : [];
+    const digests = new Map(attempts.map((r) => [r.hash, r.request?.decisionDigest]));
+    return visible.map((r) => {
         const a = r.args as Record<string, string | number | boolean>;
         const common = {
           name: r.name,
@@ -466,6 +501,9 @@ export class VerifyService {
           blockNumber: r.blockNumber,
           at: r.at,
           nonce: String(a.nonce),
+          decisionDigest: digests.has(r.txHash) && digests.get(r.txHash) === a.rationaleHash
+            ? String(a.rationaleHash)
+            : null,
         };
         if (r.name === 'Executed') {
           const buy = isAddressEqual(a.tokenIn as Address, d.usdc);
