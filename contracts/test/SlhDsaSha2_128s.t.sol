@@ -80,6 +80,7 @@ contract SlhDsaSha2_128sTest is PqTest {
         uint256 used = before - gasleft();
         assertTrue(ok);
         emit log_named_uint("SLH-DSA-SHA2-128s verify gas (call, excl. calldata)", used);
-        assertLt(used, 2_000_000);
+        // Kagami-optimized verifier; the unoptimized port sat around 989k.
+        assertLt(used, 800_000);
     }
 }
