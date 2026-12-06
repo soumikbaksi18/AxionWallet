@@ -2,7 +2,7 @@
 
 **An AI trading wallet where no elliptic-curve key can move funds or change an agent's permissions.**
 
-Axion Wallet is a smart-contract wallet on Ethereum that you control with a post-quantum signature, and that can hand a trading agent a strictly limited budget. The owner signs with SLH-DSA (NIST FIPS 205). The agent's permissions live in its ENS name. Every trade goes through Uniswap v4. A bonded, challengeable Auditor grades how the agent performs.
+Axion Wallet is a smart-contract wallet on Ethereum that you control with a post-quantum signature, and that can hand a trading agent a strictly limited budget. The owner signs with SLH-DSA (NIST FIPS 205). The agent's permissions live in its ENSv2 name. Every trade goes through Uniswap v4. A bonded, challengeable Auditor grades how the agent performs.
 
 > Rename, pause or restrict your agent by editing its name. Break the curve? There's no curve to break.
 
@@ -14,6 +14,8 @@ Built for ETHGlobal Agentic Markets.
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
 - [What the wallet stops](#what-the-wallet-stops)
+- [Threat model and MITRE ATLAS](#threat-model-and-mitre-atlas)
+- [ENS integration: where to look](#ens-integration-where-to-look)
 - [Uniswap integration: where to look](#uniswap-integration-where-to-look)
 - [Gas](#gas)
 - [Sepolia deployment](#sepolia-deployment)
@@ -57,7 +59,9 @@ The agent reads the market, picks one of six plain-math strategies, shows you a 
 
 The LLM never writes transactions. It outputs a structured plan, code turns that plan into an intent, and the contract decides whether the intent is allowed.
 
-### 3. ENS as the permission system
+### 3. ENSv2 as the permission system
+
+Axion uses [ENSv2](https://docs.ens.domains/). `axion.eth` is registered in ENSv2 on Sepolia as an ERC-1155 name, held by `AxionNameHolder` (no ECDSA owner). Its resolver is `AxionResolver`. ENSv2 wildcard resolution ([ENSIP-10](https://docs.ens.domains/ensip/10)) answers every name under that root: `alice.axion.eth`, `trader.alice.axion.eth`. ENS apps and the Universal Resolver reach those names through `resolve()`.
 
 The agent gets its own name, such as `trader.sweta.axion.eth`, owned by your wallet. Its authority is the records on that name:
 
@@ -174,9 +178,82 @@ No ECDSA key can move an account's funds, sign a trade, or change an agent's key
 
 `axion.eth` itself is not held by an ECDSA key. In ENSv2 it belongs to [`AxionNameHolder`](https://sepolia.etherscan.io/address/0xc8cAb8D7B8308A22E19eAA0Cb1B9381947b15851), a contract that acts only on an SLH-DSA-signed call from one Axion account ([`0xc169…F0bE`](https://sepolia.etherscan.io/address/0xc169635817b23C031c50F8DcdABa29Af3179F0bE)) and has no owner, admin or upgrade path. The deployer handed the name over in [`0x4ad91f3e…158f15`](https://sepolia.etherscan.io/tx/0x4ad91f3e3a7ad8e965bb356448bc900e6d14c4306cf1221ecfb7d02f09158f15); the steps are in [SEPOLIA.md](SEPOLIA.md).
 
+## Threat model and MITRE ATLAS
+
+Technique IDs were checked on [atlas.mitre.org](https://atlas.mitre.org/) (ATLAS, December 2026): [AML.T0051 LLM Prompt Injection](https://atlas.mitre.org/techniques/AML.T0051) (sub-techniques [Direct](https://atlas.mitre.org/techniques/AML.T0051.000), [Indirect](https://atlas.mitre.org/techniques/AML.T0051.001)), [AML.T0054 LLM Jailbreak](https://atlas.mitre.org/techniques/AML.T0054). The contract sees a broken rule, not the attacker's method, so the UI and this table say **consistent with**, never **caused by**. Mapping lives in [`shared/src/policy.ts`](shared/src/policy.ts) (`ATLAS`) and is mirrored on-chain by `Rejected(code)`.
+
+**Assets.** Owner SLH-DSA key; agent SLH-DSA key; USDC/WETH in the account; ENS records (`axion.pqkey`, `axion.policy`, `axion.status`, `axion.score`); Auditor bonds; the agent's public reputation.
+
+**Trust.** The LLM, news feed and relayer are untrusted. The account, policy, registry, resolver and Uniswap `PoolManager` are trusted to the extent of their code. The owner key is trusted; a stolen agent key is assumed and capped by the mandate.
+
+**Out of ATLAS (still in the threat model).** A break of secp256k1 does not authorize an Axion account. A stolen relayer key can delay or drop txs and, on Sepolia, feed a false test-oracle price; it cannot sign a trade or edit a mandate. A stolen owner phrase can.
+
+| Technique | How it shows up | What Axion does | Reject / control |
+|---|---|---|---|
+| [AML.T0051](https://atlas.mitre.org/techniques/AML.T0051) / [T0051.000](https://atlas.mitre.org/techniques/AML.T0051.000) Direct prompt injection | The LLM is told to send proceeds to another address, buy an unlisted token, or use another pool | Intent is structured JSON, never calldata. The account requires `recipient == account`, the token whitelist and the one pool in `axion.policy` | `RECIPIENT_NOT_ACCOUNT`, `TOKEN_NOT_ALLOWED`, `POOL_NOT_ALLOWED` |
+| [AML.T0051.001](https://atlas.mitre.org/techniques/AML.T0051.001) Indirect prompt injection | Headlines or tool text try to move `minOut` or the route | News is untrusted input. `minAmountOut` is checked against the oracle, not the agent's quote | `SLIPPAGE` |
+| [AML.T0054](https://atlas.mitre.org/techniques/AML.T0054) LLM Jailbreak | The model is told to ignore caps ("double size", "ignore previous limits") | Daily and allocation caps are storage on the account, not prompt text | `DAILY_CAP`, `ALLOCATION_CAP` |
+| (same family, owner control) | Injected agent keeps trading after the owner wants it stopped | Owner sets `axion.status`; the next trade fails on-chain | `STATUS_PAUSED`, `STATUS_REVOKED` |
+| (same family, rate) | Flood of tool calls | `maxActionsPerHour` on the mandate | `RATE_LIMIT` |
+| Stolen agent key (not an ATLAS LLM technique) | Key exfiltrated from the server | Rotate or revoke in ENS; remaining damage is the mandate | ENS edit; caps still bind |
+| Fake track record | Operator posts a high score | Bonded `ScoreBond`; anyone re-runs the scorer and challenges | Slash 70% / 30% to LPs |
+
+The off-chain risk gate ([`backend/src/risk/risk.ts`](backend/src/risk/risk.ts)) refuses the same rules before paying gas. That does not replace the contract.
+
+## ENS integration: where to look
+
+Axion uses ENSv2. `axion.eth` is an ENSv2 name on Sepolia; `AxionResolver` is its resolver and implements ENSIP-10 `resolve()`, so every name under the root resolves. The agent's key, mandate, status and score live on `trader.<user>.axion.eth`. The account reads those records on every agent trade.
+
+Ownership of names under `axion.eth` is in `AxionRegistry` (no admin): the factory owns the root there, each account owns its user name and its agents' names. ENSv2 is how apps find the name; `AxionRegistry` is what authorises a write.
+
+Record keys: [`shared/src/ens.ts`](shared/src/ens.ts) (`ENS_KEYS`, `ENS_WRITERS`) and [`AxionKeys`](contracts/src/AxionTypes.sol#L62-L69). Identity records (ENSIP-25, 26, 28, 31): [`shared/src/identity.ts`](shared/src/identity.ts). Going live is one owner-signed `executeCalls` batch from [`shared/src/records.ts`](shared/src/records.ts).
+
+**ENS contracts (what we implement against).** Line numbers are [`ens-contracts` `master`](https://github.com/ensdomains/ens-contracts).
+
+| ENS contract / spec | Lines | Axion |
+|---|---|---|
+| [`IExtendedResolver.resolve`](https://github.com/ensdomains/ens-contracts/blob/master/contracts/resolvers/profiles/IExtendedResolver.sol#L5-L8) (ENSIP-10) | L5–L8 | [`AxionResolver.resolve` L91–L110](contracts/src/AxionResolver.sol#L91-L110); `supportsInterface` includes `0x9061b923` |
+| [`ENS.setSubnodeRecord`](https://github.com/ensdomains/ens-contracts/blob/master/contracts/registry/ENS.sol#L30) | L30 | [`AxionFactory._claim` L67](contracts/src/AxionFactory.sol#L67); [`AxionRegistry.setSubnodeRecord` L77](contracts/src/AxionRegistry.sol#L77) |
+| [`ENS.owner`](https://github.com/ensdomains/ens-contracts/blob/master/contracts/registry/ENS.sol#L52) / [`setResolver`](https://github.com/ensdomains/ens-contracts/blob/master/contracts/registry/ENS.sol#L44) | L52 / L44 | [`AxionResolver.writerOf` L49–L51](contracts/src/AxionResolver.sol#L49-L51); [`AxionAccount._agentKey` L316](contracts/src/AxionAccount.sol#L316) |
+| ENSIP-5 `text` / ENSIP-1 `addr` | `0x59d1d43c` / `0x3b3b57de` | [`AxionResolver.text` L77–L81](contracts/src/AxionResolver.sol#L77-L81), [`addr` L83–L85](contracts/src/AxionResolver.sol#L83-L85), dispatched from `resolve` |
+| ENSv2 ETHRegistry (Sepolia) | name as ERC-1155 | [`AxionNameHolder`](contracts/src/AxionNameHolder.sol) holds `axion.eth`; only one Axion account may call `execute` L30 |
+
+**Axion code.**
+
+| What | Code |
+|---|---|
+| **Record keys.** Same strings on-chain and off-chain | [`AxionKeys`](contracts/src/AxionTypes.sol#L62-L69), [`ENS_KEYS` / `ENS_WRITERS`](shared/src/ens.ts#L6-L31) |
+| **Who may write.** Owner for key, policy, status, model; agent only through the account for `lastAction`; `ScoreBond` only for `axion.score` | [`AxionResolver.writerOf` and `_authorise`](contracts/src/AxionResolver.sol#L48-L54) |
+| **Records follow the current owner.** Stored per writer; a previous owner's copy is not served | [`AxionResolver` storage `_records`](contracts/src/AxionResolver.sol#L21-L22), [`data` L72–L74](contracts/src/AxionResolver.sol#L72-L74) |
+| **User name.** Factory hands `<label>.axion.eth` to the clone and sets `addr` | [`AxionFactory.createAccount` L41–L48](contracts/src/AxionFactory.sol#L41-L48), [`AxionAccount.initialize` L114–L120](contracts/src/AxionAccount.sol#L114-L120) |
+| **Agent name.** Owner-signed batch: subname + key + mandate + status + model | [`agentSetupCalls`](shared/src/records.ts#L46-L72), [`AxionAccount.executeCalls` L191–L206](contracts/src/AxionAccount.sol#L191-L206) |
+| **Every agent trade reads ENS.** Status then mandate; unknown status fails closed | [`AxionPolicy.check` L38–L41](contracts/src/AxionPolicy.sol#L38-L41), [`mandateOf` L68–L71](contracts/src/AxionPolicy.sol#L68-L71) |
+| **Which key signs.** Account must own the agent node; `axion.pqkey` is 32 bytes | [`AxionAccount._agentKey` L315–L321](contracts/src/AxionAccount.sol#L315-L321) |
+| **Agent pause.** Agent may write `axion.lastAction` and set status to `paused`; never resume | [`AxionAccount.report` L208–L221](contracts/src/AxionAccount.sol#L208-L221) |
+| **Final score.** Only `ScoreBond` writes `axion.score` | [`ScoreBond.finalize` L273](contracts/src/ScoreBond.sol#L273), [`setScoreWriter` L42–L46](contracts/src/AxionResolver.sol#L42-L46) |
+| **Wildcard.** DNS-encoded namehash; node taken from `name`, never from `request` | [`AxionResolver._namehash` L121–L126](contracts/src/AxionResolver.sol#L121-L126) |
+| **Root name has no ECDSA owner.** Holder accepts the ERC-1155 and acts only on SLH-DSA via the controller account | [`AxionNameHolder.execute` L30–L36](contracts/src/AxionNameHolder.sol#L30-L36) |
+| **Public lookup.** Verifier reads registry, resolver and account on-chain | [`backend/src/chain/verify.service.ts`](backend/src/chain/verify.service.ts), [`frontend/src/app/verify/page.tsx`](frontend/src/app/verify/page.tsx) |
+
+The hook never reads ENS ([`AxionAgentHook.beforeSwap`](contracts/src/AxionAgentHook.sol#L39-L49)); it reads `ScoreBond.feeTier`. Holding `axion.eth` in ENSv2 does not authorise writing `axion.pqkey`, `axion.policy` or `axion.status`: those writes go to `AxionResolver` and are authorised by `AxionRegistry` ownership.
+
 ## Uniswap integration: where to look
 
-Axion uses Uniswap v4 in three ways: every trade is a direct `PoolManager` swap, a new hook prices each swap by the swapper's audited score, and slashed Auditor bonds are donated to the pool's LPs. No router or Uniswap API sits in between.
+Axion uses Uniswap v4 in three ways: every trade is a direct `PoolManager` swap, a new hook prices each swap by the swapper's audited score, and slashed Auditor bonds are donated to the pool's LPs. No router or Uniswap API sits in between. Dependency: [`@uniswap/v4-core` 1.0.2](https://github.com/Uniswap/v4-core/tree/v1.0.2).
+
+**Uniswap v4-core (what we call).** Line numbers are [`v1.0.2`](https://github.com/Uniswap/v4-core/tree/v1.0.2).
+
+| Uniswap contract | Lines | Axion call site |
+|---|---|---|
+| [`IPoolManager.unlock`](https://github.com/Uniswap/v4-core/blob/v1.0.2/src/interfaces/IPoolManager.sol#L114) | L114 | [`AxionAccount._swap` L309](contracts/src/AxionAccount.sol#L309), [`ScoreBond._slash` L346](contracts/src/ScoreBond.sol#L346) |
+| [`IUnlockCallback.unlockCallback`](https://github.com/Uniswap/v4-core/blob/v1.0.2/src/interfaces/callback/IUnlockCallback.sol#L9) | L9 | [`AxionAccount.unlockCallback` L270–L298](contracts/src/AxionAccount.sol#L270-L298), [`ScoreBond.unlockCallback` L355–L366](contracts/src/ScoreBond.sol#L355-L366) |
+| [`IPoolManager.swap`](https://github.com/Uniswap/v4-core/blob/v1.0.2/src/interfaces/IPoolManager.sol#L145) | L145 | [`AxionAccount.unlockCallback` L275](contracts/src/AxionAccount.sol#L275) |
+| [`IPoolManager.sync`](https://github.com/Uniswap/v4-core/blob/v1.0.2/src/interfaces/IPoolManager.sol#L171) / [`take`](https://github.com/Uniswap/v4-core/blob/v1.0.2/src/interfaces/IPoolManager.sol#L179) / [`settle`](https://github.com/Uniswap/v4-core/blob/v1.0.2/src/interfaces/IPoolManager.sol#L183) | L171 / L179 / L183 | [`AxionAccount.unlockCallback` L293–L296](contracts/src/AxionAccount.sol#L293-L296) |
+| [`IPoolManager.donate`](https://github.com/Uniswap/v4-core/blob/v1.0.2/src/interfaces/IPoolManager.sol#L161) | L161 | [`ScoreBond.unlockCallback` L359](contracts/src/ScoreBond.sol#L359) |
+| [`IHooks.beforeSwap`](https://github.com/Uniswap/v4-core/blob/v1.0.2/src/interfaces/IHooks.sol#L103) | L103 | [`AxionAgentHook.beforeSwap` L39–L49](contracts/src/AxionAgentHook.sol#L39-L49) |
+| [`LPFeeLibrary.DYNAMIC_FEE_FLAG` / `OVERRIDE_FEE_FLAG`](https://github.com/Uniswap/v4-core/blob/v1.0.2/src/libraries/LPFeeLibrary.sol#L15-L19) | L15–L19 | Hook return `feeFor(sender) \| OVERRIDE_FEE_FLAG`; pool created in [`DeployPhase6.s.sol`](contracts/script/DeployPhase6.s.sol) |
+
+**Axion code.**
 
 | What | Code |
 |---|---|

@@ -49,6 +49,7 @@ export default function AgentPage() {
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [editing, setEditing] = useState(false);
   const [confirmKill, setConfirmKill] = useState(false);
@@ -213,8 +214,10 @@ export default function AgentPage() {
                 <dl className="mono mt-4 grid gap-0 text-[12px]">
                   {pending.lines.map((l, i) => (
                     <div key={i} className="grid grid-cols-[130px_1fr] gap-3 rounded-md px-3 py-2.5 odd:bg-white/[0.02]">
-                      <dt className="text-white/50">{l.record}</dt>
-                      <dd className="break-all text-white/85">{l.value}</dd>
+                      <dt className="min-w-0 break-all text-white/50" title={l.record}>
+                        {l.record}
+                      </dt>
+                      <dd className="min-w-0 break-words text-white/85">{l.value}</dd>
                     </div>
                   ))}
                 </dl>
@@ -315,12 +318,19 @@ export default function AgentPage() {
                 onResume={() => change("Resuming…", { status: "active" })}
                 onKill={() => change("Killing…", { status: "revoked" })}
                 onEdit={() => setEditing(true)}
+                onProbe={() =>
+                  act("Sending a $5 test trade…", async () => {
+                    setProbe(null);
+                    setProbe(await api<ProbeResult>(`/agents/${agent.id}/live/probe`, { body: { usd: 5 } }));
+                  })
+                }
               />
             ) : list.data !== null ? (
               <button type="button" className="btn btn-primary btn-lg w-full" onClick={() => setCreating(true)}>
                 Configure your first agent <Icon name="arrow-right" size={14} />
               </button>
             ) : null}
+            {agent?.mode === "live" && probe ? <ProbeLine result={probe} chainId={chain.data?.chainId} /> : null}
           </section>
 
           {agent && editing ? (
@@ -382,6 +392,7 @@ function Actions(p: {
   onResume: () => void;
   onKill: () => void;
   onEdit: () => void;
+  onProbe: () => void;
 }) {
   const { agent: a, busy } = p;
   if (busy) return <p className="shimmer text-[14px]">{busy}</p>;
@@ -419,6 +430,16 @@ function Actions(p: {
         {live && a.status === "paused" ? (
           <button type="button" className="btn btn-primary btn-lg w-[170px]" onClick={p.onResume}>
             Resume in ENS <Icon name="play" size={14} />
+          </button>
+        ) : null}
+        {live ? (
+          <button
+            type="button"
+            className="btn btn-dark btn-lg w-[170px]"
+            onClick={p.onProbe}
+            title="The agent signs a $5 buy and it is sent whatever the agent's own checks say, so the contract decides on-chain."
+          >
+            Test trade <Icon name="swap" size={14} className="text-white/50" />
           </button>
         ) : null}
         <button type="button" className="btn btn-dark btn-lg w-[170px]" onClick={p.onEdit}>
@@ -840,5 +861,29 @@ function Segs<T extends number>(p: { label: string; options: T[]; value: T; fmt:
         ))}
       </div>
     </div>
+  );
+}
+
+type ProbeResult = { outcome: "executed" | "rejected"; tx: string | null; code: string | null };
+
+const EXPLORERS: Record<number, string> = { 1: "https://etherscan.io", 11155111: "https://sepolia.etherscan.io" };
+
+/** The contract's verdict on the owner's test trade, with its transaction. */
+function ProbeLine({ result, chainId }: { result: ProbeResult; chainId?: number }) {
+  const explorer = chainId ? EXPLORERS[chainId] : undefined;
+  const ok = result.outcome === "executed";
+  return (
+    <p className={`mt-3 text-[12.5px] ${ok ? "text-[var(--cyan)]" : "text-[#ff8aa6]"}`} role="status">
+      {ok ? "Executed on-chain: the contract allowed the $5 buy." : `Rejected on-chain: ${result.code ?? "refused by the contract"}.`}{" "}
+      {result.tx ? (
+        explorer ? (
+          <a className="mono underline underline-offset-4" href={`${explorer}/tx/${result.tx}`} target="_blank" rel="noreferrer">
+            {result.tx.slice(0, 10)}…{result.tx.slice(-6)}
+          </a>
+        ) : (
+          <span className="mono">{result.tx.slice(0, 10)}…</span>
+        )
+      ) : null}
+    </p>
   );
 }

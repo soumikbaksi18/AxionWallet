@@ -18,6 +18,9 @@ export type ChainConfig = {
     resolver: Address;
     ens: Address;
     oracleKind: string;
+    verifier?: Address;
+    /** An RPC the browser may call directly; never the backend's private one. */
+    publicRpcUrl?: string | null;
   } | null;
 };
 

@@ -23,6 +23,7 @@ import { lock, signIn, useSession } from "@/lib/session";
 import { signer } from "@/lib/signer";
 import { useAxion } from "@/lib/store";
 import type { AccountInfo, ChainConfig } from "@/lib/types";
+import { type ChainCheck, checkAccountAddress, checkSignIn } from "./onchain-check";
 
 type Mode = "create" | "import";
 type Step = "start" | "import" | "password" | "keygen" | "phrase" | "confirm" | "name" | "deploy";
@@ -37,7 +38,12 @@ const RAIL: { key: Step; label: string; modes: Mode[] }[] = [
   { key: "deploy", label: "Deploy", modes: ["create", "import"] },
 ];
 
-type LogLine = { text: string; value?: string };
+/**
+ * One key-generation step. `local` steps happen only in this browser, so the chain has nothing
+ * to say about them; `check` asks the chain to confirm the step.
+ */
+type LogLine = { text: string; value?: string; local?: string; check?: () => Promise<ChainCheck> };
+type CheckState = { status: "running" } | { status: "done"; result: ChainCheck } | { status: "failed"; error: string };
 
 export default function CreatePage() {
   const router = useRouter();
@@ -122,29 +128,42 @@ export default function CreatePage() {
     setError(null);
     const push = (l: LogLine) => setLog((cur) => [...cur, l]);
     try {
+      const BROWSER = "Happens only in this browser. Nothing is sent to the chain, so there is nothing on-chain to check.";
       push(
         mode === "create"
-          ? { text: "Entropy 256 bits → 24 words", value: "BIP-39" }
-          : { text: "24 words · checksum valid", value: "BIP-39" },
+          ? { text: "Entropy 256 bits → 24 words", value: "BIP-39", local: `${BROWSER} Your words never leave this device.` }
+          : { text: "24 words · checksum valid", value: "BIP-39", local: BROWSER },
       );
       const config = await api<ChainConfig>("/chain");
       setChain(config);
       const loaded = progress.run(() => signer.load(words));
-      push({ text: "PBKDF2-SHA512 → HKDF-SHA256 → 48 B seed", value: "in a worker" });
+      push({ text: "PBKDF2-SHA512 → HKDF-SHA256 → 48 B seed", value: "in a worker", local: BROWSER });
       const { publicKey } = await loaded;
-      push({ text: "SLH-DSA-SHA2-128s keygen · d=7 · h′=9 → PK.root", value: "hypertree" });
-      push({ text: "Public key = PK.seed ‖ PK.root", value: short(publicKey, 10, 6) });
+      push({ text: "SLH-DSA-SHA2-128s keygen · d=7 · h′=9 → PK.root", value: "hypertree", local: BROWSER });
+      const addr = predictAccountAddress({ factory: config.factory, implementation: config.implementation, publicKey });
+      push({
+        text: "Public key = PK.seed ‖ PK.root",
+        value: short(publicKey, 10, 6),
+        check: () => checkAccountAddress(config, publicKey, addr),
+      });
       setPqPub(publicKey);
       const sealed = await sealPhrase(words, password);
       setVault(sealed);
-      push({ text: "Vault · PBKDF2 600k + AES-GCM → this browser", value: "sealed" });
-      const addr = predictAccountAddress({ factory: config.factory, implementation: config.implementation, publicKey });
-      push({ text: "CREATE2 account address", value: short(addr, 8, 6) });
+      push({
+        text: "Vault · PBKDF2 600k + AES-GCM → this browser",
+        value: "sealed",
+        local: "Your phrase, encrypted with your password, stored in this browser only. It is never sent anywhere.",
+      });
+      push({
+        text: "CREATE2 account address",
+        value: short(addr, 8, 6),
+        check: () => checkAccountAddress(config, publicKey, addr),
+      });
       setAddress(addr);
       useSession.setState({ publicKey, status: "unlocking" });
       await progress.run(() => signIn(addr));
       useSession.setState({ status: "ready" });
-      push({ text: "Signed in: SLH-DSA signature, 7,856 B", value: "no ECDSA" });
+      push({ text: "Signed in: SLH-DSA signature, 7,856 B", value: "no ECDSA", check: () => checkSignIn(config) });
       if (mode === "import") {
         const info = await api<AccountInfo>("/account");
         if (info.deployed && info.label) setExistingAccount(info);
@@ -398,13 +417,7 @@ export default function CreatePage() {
                   <StepHead eyebrow="Generate" title="Growing your" accent="hash tree." />
                   <ul className="mt-7 flex flex-col">
                     {log.map((l, i) => (
-                      <li key={i} className="rise flex items-center justify-between gap-4 border-b border-white/[0.06] py-2.5">
-                        <span className="flex items-center gap-2.5 text-[13px] text-white/75">
-                          <Icon name="check" size={13} className="text-[var(--cyan)]" />
-                          {l.text}
-                        </span>
-                        <span className="mono shrink-0 text-[11.5px] text-white/45">{l.value}</span>
-                      </li>
+                      <LogRow key={i} line={l} />
                     ))}
                   </ul>
                   {!keyReady && progress.progress !== null ? (
@@ -706,5 +719,96 @@ function Row({ k, v, accent }: { k: string; v: string; accent?: boolean }) {
       <dt className="text-white/45">{k}</dt>
       <dd className={`mono ${accent ? "text-[var(--cyan)]" : "text-white/85"}`}>{v}</dd>
     </div>
+  );
+}
+
+/**
+ * One line of the key-generation log. A line the chain can confirm becomes a button that asks
+ * the chain (read-only, no gas) and shows the answer; a line that happens only in this browser
+ * says so when clicked, rather than pretending there is something on-chain to look at.
+ */
+function LogRow({ line }: { line: LogLine }) {
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState<CheckState | null>(null);
+  const clickable = Boolean(line.check || line.local);
+
+  async function onClick() {
+    if (!line.check) return setOpen((o) => !o);
+    setOpen(true);
+    if (state?.status === "running") return;
+    setState({ status: "running" });
+    try {
+      setState({ status: "done", result: await line.check() });
+    } catch (e) {
+      setState({ status: "failed", error: (e as Error).message });
+    }
+  }
+
+  const tag = line.check
+    ? state?.status === "done"
+      ? state.result.ok
+        ? "verified on-chain"
+        : "mismatch"
+      : state?.status === "running"
+        ? "asking the chain…"
+        : "verify on-chain"
+    : line.local
+      ? "local only"
+      : null;
+
+  return (
+    <li className="rise border-b border-white/[0.06]">
+      <button
+        type="button"
+        disabled={!clickable}
+        onClick={() => void onClick()}
+        aria-expanded={clickable ? open : undefined}
+        className="group flex w-full items-center justify-between gap-4 py-2.5 text-left enabled:cursor-pointer"
+      >
+        <span className="flex items-center gap-2.5 text-[13px] text-white/75 group-enabled:group-hover:text-white">
+          <Icon name="check" size={13} className="text-[var(--cyan)]" />
+          {line.text}
+        </span>
+        <span className="flex shrink-0 items-center gap-2.5">
+          <span className="mono text-[11.5px] text-white/45">{line.value}</span>
+          {tag ? (
+            <span
+              className={`mono rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wider ${
+                line.check
+                  ? state?.status === "done" && !state.result.ok
+                    ? "border-[#ff8aa6]/40 text-[#ff8aa6]"
+                    : "border-[var(--cyan)]/40 text-[var(--cyan)]"
+                  : "border-white/15 text-white/40"
+              }`}
+            >
+              {tag}
+            </span>
+          ) : null}
+        </span>
+      </button>
+      {open ? (
+        <div className="pb-3 pl-[25px] text-[12px] leading-relaxed text-white/55">
+          {!line.check ? (
+            line.local
+          ) : state?.status === "running" ? (
+            "Asking Sepolia directly from this browser…"
+          ) : state?.status === "failed" ? (
+            <span className="text-[#ff8aa6]">{state.error}</span>
+          ) : state?.status === "done" ? (
+            <>
+              <span className={state.result.ok ? "text-white/75" : "text-[#ff8aa6]"}>{state.result.detail}</span>
+              {state.result.href ? (
+                <>
+                  {" "}
+                  <a href={state.result.href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[var(--cyan)] underline">
+                    See the contract <Icon name="arrow-up-right" size={11} />
+                  </a>
+                </>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </li>
   );
 }

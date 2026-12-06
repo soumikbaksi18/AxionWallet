@@ -71,7 +71,7 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 - [x] Access control: the agent can write `axion.lastAction` only (an SLH-DSA-signed report through the account), and can pause itself but never resume. It can't touch its key, policy, status or score. Only ScoreBond writes `axion.score`.
 - [x] Records follow the name's current owner, so records written before the account owned a name are never trusted.
 - [x] ERC-1271 `isValidSignature` with SLH-DSA (own signing context), used for ENSIP-28 account consent.
-- [x] Check what ENSv2 changes on Sepolia (resolver and registry interfaces) before registering names. Result: v1 `.eth` registration is closed, so subnames resolve through ENSIP-10 wildcard `resolve()` and their ownership lives in `AxionRegistry`.
+- [x] ENSv2 on Sepolia: `axion.eth` registered with `AxionResolver`; names under it resolve through ENSIP-10 wildcard `resolve()`; ownership lives in `AxionRegistry`.
 
 **Checkpoint:** setting `axion.status = paused` makes the next agent trade fail on-chain. Passed on Sepolia: [`0x66a645be…96f253`](https://sepolia.etherscan.io/tx/0x66a645be05d912f2b8390bf096abc6486ff92f05d4745f96e4e50c60a796f253).
 
@@ -125,7 +125,7 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 - [x] Agent setup: pick a model, see the backtest, start in paper mode, switch to live. Every batch is decoded and checked in the browser before signing.
 - [x] Dashboard with a "No ECDSA key exists for this wallet" badge, on-chain balances, agent status and risk settings.
 - [x] Live feed: every agent decision shown as executed, rejected or info, with the reason, checks, intent and tx (SSE).
-- [x] Public verifier page: enter any agent name → PQ key, owner, limits, status and final score, read straight from ENS. This is my ENS live demo link. (Reads Sepolia on request, no sign-in. The score shows "none posted" until ScoreBond exists; not hosted publicly yet.)
+- [x] Public verifier page: enter any agent name → PQ key, owner, limits, status and final score, read straight from ENS. This is my ENS live demo link. (Reads Sepolia on request, no sign-in.)
 
 **Checkpoint:** the full flow works end to end from the browser on Sepolia.
 
@@ -172,8 +172,9 @@ Built and tested; the whole path below ran on a fork of Sepolia. Sepolia deploym
 
 - [ ] Public repo, open source.
 - [x] README: setup, architecture, contract addresses, Sepolia tx links, SLH-DSA gas numbers. (Includes the demo-run tx links.)
-- [ ] README section pointing to the exact Uniswap contracts and lines of code.
-- [ ] README threat model + MITRE ATLAS coverage table (technique IDs checked on atlas.mitre.org).
+- [x] README section pointing to the exact Uniswap contracts and lines of code. (`README.md` → Uniswap integration: v4-core `v1.0.2` + Axion call sites)
+- [x] README section pointing to how ENS is used and the exact contracts and lines of code. (`README.md` → ENS integration: ENSIP-10 / ENS registry + Axion call sites)
+- [x] README threat model + MITRE ATLAS coverage table (technique IDs checked on atlas.mitre.org). (`AML.T0051`, `AML.T0051.000`, `AML.T0051.001`, `AML.T0054`)
 - [x] `FEEDBACK.md` at repo root + Uniswap Developer Feedback Form submitted with its link.
 - [x] ENS names registered on Sepolia and resolving; no hard-coded values. (`trader.demo-mlntsp.axion.eth` resolves through ENS's Universal Resolver.)
 - [ ] Live demo link (wallet + verifier page) and a ~4-minute demo video.

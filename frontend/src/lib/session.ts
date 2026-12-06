@@ -1,6 +1,6 @@
 "use client";
 
-import type { AuthChallenge } from "@axion/shared";
+import { type AuthChallenge, authMessage } from "@axion/shared";
 import { type Address, type Hex, isAddressEqual } from "viem";
 import { create } from "zustand";
 import { API } from "./api";
@@ -38,6 +38,11 @@ export async function unlock(phrase: string, expected?: Address): Promise<Addres
 
 let inFlight: Promise<Address> | null = null;
 
+/** The last sign-in: the exact text signed and the SLH-DSA signature, kept so it can be re-checked on-chain. */
+export type SignInProof = { publicKey: Hex; message: string; signature: Hex };
+let lastProof: SignInProof | null = null;
+export const lastSignIn = (): SignInProof | null => lastProof;
+
 /**
  * Signs a fresh challenge with the owner key. Checks the challenge first: it must be for this
  * site, this key and (when known) this account, so a server cannot get a signature it could
@@ -59,6 +64,7 @@ export function signIn(expected?: Address): Promise<Address> {
     const known = expected ?? useSession.getState().account;
     if (known && !isAddressEqual(challenge.account, known)) throw new Error("The server asked to sign for another account");
     const signature = await signer.auth(challenge);
+    lastProof = { publicKey: challenge.publicKey, message: authMessage(challenge), signature };
     const verified = await fetch(`${API}/auth/verify`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -76,5 +82,6 @@ export function signIn(expected?: Address): Promise<Address> {
 
 export function lock() {
   signer.forget();
+  lastProof = null;
   useSession.setState(LOCKED);
 }

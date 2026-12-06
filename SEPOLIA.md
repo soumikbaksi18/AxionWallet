@@ -20,7 +20,7 @@ export RELAYER=0x...                  # the relayer's address
 
 ## How names work on Sepolia
 
-Sepolia runs ENSv2, and the old ENS registry no longer accepts `.eth` registrations. Axion uses ENSv2 wildcard resolution:
+Sepolia runs ENSv2. Axion uses it as follows:
 
 - `axion.eth` is registered in ENSv2 and its resolver is `AxionResolver`.
 - `AxionResolver.resolve(name, data)` (ENSIP-10) answers for every subname, so `alice.axion.eth` and `trader.alice.axion.eth` resolve in ENS apps and through the Universal Resolver.
