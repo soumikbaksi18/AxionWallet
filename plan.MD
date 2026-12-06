@@ -174,6 +174,6 @@ Built and tested; the whole path below ran on a fork of Sepolia. Sepolia deploym
 - [x] README: setup, architecture, contract addresses, Sepolia tx links, SLH-DSA gas numbers. (Includes the demo-run tx links.)
 - [ ] README section pointing to the exact Uniswap contracts and lines of code.
 - [ ] README threat model + MITRE ATLAS coverage table (technique IDs checked on atlas.mitre.org).
-- [ ] `FEEDBACK.md` at repo root + Uniswap Developer Feedback Form submitted with its link.
+- [x] `FEEDBACK.md` at repo root + Uniswap Developer Feedback Form submitted with its link.
 - [x] ENS names registered on Sepolia and resolving; no hard-coded values. (`trader.demo-mlntsp.axion.eth` resolves through ENS's Universal Resolver.)
 - [ ] Live demo link (wallet + verifier page) and a ~4-minute demo video.

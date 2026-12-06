@@ -233,7 +233,7 @@ Deployed on Sepolia (chain ID 11155111) on 6 December 2026, starting at block 12
 |---|---|---|
 | Pool | Test USDC / test WETH, dynamic fee set by `AxionAgentHook`, tick spacing 60 | Test USDC / test WETH, 0.3% fee, tick spacing 60, no hook |
 | Pool ID | `0xa90ea84a925e24d9c72064a78d8ac4c0c0e0769a6d432b5a3bc3c31e56d899d6` | `0x6d13f362fa9634e466f374117b65b622b397d5eb72ba48f267aff3d3a063d73b` |
-| Pool created | [`0x7e5adaf2…4ac58a`](https://sepolia.etherscan.io/tx/0x7e5adaf2259aa652be337070e2de98ffd2f83b1ddb927c33bfda1b2fcc4ac58a) | [`0x667b2098…dd6dc6`](https://sepolia.etherscan.io/tx/0x667b2098e1f3f59e34ac8a853f238050d2747dbae84702c284af0dba92dd6dc6) |
+| Pool created | [`0x7e5adaf2…4ac58a`](https://sepolia.etherscan.io/tx/0x7e5adaf2259aa652be337070e2de98ffd2f83b1ddb927c33bfda1b2fcc4ac58a) | [`0x70c6ca8c…650a69`](https://sepolia.etherscan.io/tx/0x70c6ca8c442adf07bede90c6e0e76fe8407a7781237a8fd8d8bc7f3d30650a69) |
 | Liquidity added | [`0xefaff9d8…66c946`](https://sepolia.etherscan.io/tx/0xefaff9d86024a179bb17034315e60332ca38858fe6e53349fa92e05cf866c946) | [`0xaefae69b…f171fb`](https://sepolia.etherscan.io/tx/0xaefae69bea0320a7e629f9e86f84e2c23abad08856ac0606e8fb903ee0f171fb) |
 
 New agents trade in the current pool. An agent created before it keeps the first pool's ID in its mandate, so its trades are rejected with `POOL_NOT_ALLOWED` until its owner saves the mandate again.
