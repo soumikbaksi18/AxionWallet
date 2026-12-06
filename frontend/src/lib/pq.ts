@@ -1,30 +1,19 @@
-import { generateMnemonic, mnemonicToSeedWebcrypto, validateMnemonic } from "@scure/bip39";
+import { generateMnemonic, validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 
 /**
- * Key material for the owner's SLH-DSA-SHA2-128s key.
- *
- * Real today: 24-word mnemonic, HKDF-SHA256 to 48 bytes (SK.seed, SK.prf, PK.seed),
- * PBKDF2 + AES-GCM vault in the browser.
- * Simulated until the Rust/WASM module lands: PK.root (the hypertree root) and the
- * CREATE2 address, which use SHA-256 here instead of the real derivation.
+ * The recovery phrase and its vault. The phrase (24 words) derives the owner's
+ * SLH-DSA-SHA2-128s key in the signing worker (@axion/shared: BIP-39 → HKDF-SHA256 → keygen);
+ * here it is generated, checked, and sealed in this browser with PBKDF2 + AES-GCM.
  */
 
 export const SIG_BYTES = 7856;
 export const PBKDF2_ITERATIONS = 600_000;
 
-export type SeedMaterial = { skSeed: string; skPrf: string; pkSeed: string };
-
 const enc = new TextEncoder();
 
 export function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function fromHex(hex: string): Uint8Array<ArrayBuffer> {
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
 }
 
 function toB64(bytes: Uint8Array): string {
@@ -62,43 +51,6 @@ export function pickConfirmIndexes(count = 3, total = 24): number[] {
     if (picked.size === count) break;
   }
   return [...picked].sort((a, b) => a - b);
-}
-
-async function sha256(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", data));
-}
-
-export async function deriveSeedMaterial(phrase: string): Promise<SeedMaterial> {
-  const bip39Seed = await mnemonicToSeedWebcrypto(normalizePhrase(phrase));
-  const ikm = await crypto.subtle.importKey("raw", new Uint8Array(bip39Seed), "HKDF", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: enc.encode("axion-wallet"),
-      info: enc.encode("axion/slh-dsa-sha2-128s/owner/v1"),
-    },
-    ikm,
-    48 * 8,
-  );
-  const bytes = new Uint8Array(bits);
-  return {
-    skSeed: toHex(bytes.slice(0, 16)),
-    skPrf: toHex(bytes.slice(16, 32)),
-    pkSeed: toHex(bytes.slice(32, 48)),
-  };
-}
-
-/** PK = PK.seed || PK.root (32 bytes). PK.root is simulated until the WASM keygen is wired in. */
-export async function publicKeyFrom(seed: SeedMaterial): Promise<string> {
-  const root = await sha256(fromHex(seed.skSeed + seed.pkSeed));
-  return "0x" + seed.pkSeed + toHex(root.slice(0, 16));
-}
-
-/** Stand-in for the factory's CREATE2 address (the real one uses keccak256 over the init code). */
-export async function accountAddressFrom(pqPub: string): Promise<string> {
-  const digest = await sha256(new Uint8Array([...enc.encode("axion.factory.v1"), ...fromHex(pqPub.slice(2))]));
-  return "0x" + toHex(digest.slice(12));
 }
 
 export type Vault = { salt: string; iv: string; ct: string; iterations: number };

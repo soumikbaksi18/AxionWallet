@@ -20,8 +20,22 @@ import { TIMEFRAMES } from '../market/candles.js';
 import { STRATEGY_IDS } from '../strategy/strategies.js';
 import { AgentEvents } from './agent-events.js';
 import { AgentsService } from './agents.service.js';
+import { LiveService } from './live.service.js';
 
 const DAY_MS = 86_400_000;
+
+/** The sealed agent key never leaves the server, not even encrypted. */
+function hide<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(hide) as T;
+  if (value && typeof value === 'object' && 'agentSecret' in value) {
+    const { agentSecret: _secret, ...rest } = value as Record<string, unknown>;
+    return rest as T;
+  }
+  if (value && typeof value === 'object' && 'agent' in value)
+    return { ...value, agent: hide((value as { agent: unknown }).agent) };
+  return value;
+}
+const view = async <T>(p: Promise<T>): Promise<T> => hide(await p);
 
 const configSchema = z.object({
   allocationUsd: z.number().min(10).max(1_000_000),
@@ -80,6 +94,22 @@ const backtestSchema = z.object({
 const startSchema = z
   .object({ mode: z.enum(['paper', 'live']).default('paper') })
   .default({ mode: 'paper' });
+const signedSchema = z.object({
+  nonce: z.string().regex(/^\d{1,20}$/),
+  deadline: z.string().regex(/^\d{1,20}$/),
+  signature: z.string().regex(/^0x[0-9a-fA-F]{15712}$/),
+});
+const recordChangeSchema = z
+  .object({
+    status: z.enum(['active', 'paused', 'revoked']).optional(),
+    config: mandateSchema.optional(),
+  })
+  .refine((c) => c.status || c.config, 'nothing to change');
+const applyRecordsSchema = z.object({
+  change: recordChangeSchema,
+  ...signedSchema.shape,
+});
+
 const pageSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(30),
   before: z.coerce.number().int().positive().optional(),
@@ -89,25 +119,75 @@ const pageSchema = z.object({
 export class AgentsController {
   constructor(
     private readonly agents: AgentsService,
+    private readonly live: LiveService,
     private readonly events: AgentEvents,
   ) {}
+
+  /**
+   * Taking an agent live, step 1: creates its SLH-DSA key (kept on the server, sealed) and
+   * returns the ENS setup batch and its digest for the owner to sign in the browser.
+   */
+  @Post(':id/live/prepare')
+  @HttpCode(200)
+  prepareLive(
+    @CurrentUser() owner: Owner,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.live.prepare(owner, id);
+  }
+
+  /** Step 2: the owner's signature over that batch. Relays it and starts trading live. */
+  @Post(':id/live/activate')
+  @HttpCode(200)
+  activateLive(
+    @CurrentUser() owner: Owner,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: signedSchema }) body: z.infer<typeof signedSchema>,
+  ) {
+    return view(this.live.activate(owner, id, body as never));
+  }
+
+  /** A live agent's pause, resume, kill or mandate change: the batch to sign. */
+  @Post(':id/live/records/prepare')
+  @HttpCode(200)
+  prepareRecords(
+    @CurrentUser() owner: Owner,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: recordChangeSchema })
+    body: z.infer<typeof recordChangeSchema>,
+  ) {
+    return this.live.prepareRecords(owner, id, body);
+  }
+
+  /** The same change, signed: relayed, then applied here. */
+  @Post(':id/live/records')
+  @HttpCode(200)
+  applyRecords(
+    @CurrentUser() owner: Owner,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: applyRecordsSchema })
+    body: z.infer<typeof applyRecordsSchema>,
+  ) {
+    const { change, ...signed } = body;
+    return view(this.live.applyRecords(owner, id, change, signed as never));
+  }
 
   @Post()
   create(
     @CurrentUser() owner: Owner,
     @Body({ schema: createSchema }) body: z.infer<typeof createSchema>,
   ) {
-    return this.agents.create(owner.address, body);
+    return view(this.agents.create(owner.address, body));
   }
 
   @Get()
   list(@CurrentUser() owner: Owner) {
-    return this.agents.list(owner.address);
+    return view(this.agents.list(owner.address));
   }
 
   @Get(':id')
   get(@CurrentUser() owner: Owner, @Param('id', ParseUUIDPipe) id: string) {
-    return this.agents.get(owner.address, id);
+    return view(this.agents.get(owner.address, id));
   }
 
   @Delete(':id')
@@ -128,10 +208,12 @@ export class AgentsController {
     @Body({ schema: planSchema }) body: z.infer<typeof planSchema>,
   ) {
     const now = Date.now();
-    return this.agents.plan(
-      owner.address,
-      id,
-      body.extraHeadlines.map((h) => ({ ...h, publishedAt: now })),
+    return view(
+      this.agents.plan(
+        owner.address,
+        id,
+        body.extraHeadlines.map((h) => ({ ...h, publishedAt: now })),
+      ),
     );
   }
 
@@ -152,25 +234,25 @@ export class AgentsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body({ schema: startSchema }) body: z.infer<typeof startSchema>,
   ) {
-    return this.agents.start(owner.address, id, body.mode);
+    return view(this.agents.start(owner.address, id, body.mode));
   }
 
   @Post(':id/pause')
   @HttpCode(200)
   pause(@CurrentUser() owner: Owner, @Param('id', ParseUUIDPipe) id: string) {
-    return this.agents.pause(owner.address, id);
+    return view(this.agents.pause(owner.address, id));
   }
 
   @Post(':id/resume')
   @HttpCode(200)
   resume(@CurrentUser() owner: Owner, @Param('id', ParseUUIDPipe) id: string) {
-    return this.agents.resume(owner.address, id);
+    return view(this.agents.resume(owner.address, id));
   }
 
   @Post(':id/kill')
   @HttpCode(200)
   kill(@CurrentUser() owner: Owner, @Param('id', ParseUUIDPipe) id: string) {
-    return this.agents.kill(owner.address, id);
+    return view(this.agents.kill(owner.address, id));
   }
 
   @Patch(':id/mandate')
@@ -179,7 +261,7 @@ export class AgentsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body({ schema: mandateSchema }) body: z.infer<typeof mandateSchema>,
   ) {
-    return this.agents.updateMandate(owner.address, id, body);
+    return view(this.agents.updateMandate(owner.address, id, body));
   }
 
   @Get(':id/decisions')

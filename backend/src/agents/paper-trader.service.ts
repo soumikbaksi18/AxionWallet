@@ -1,8 +1,20 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
-import { intentToJson, REASON, rollLedger } from '@axion/shared';
-import { type Address, type Hex, keccak256, stringToBytes } from 'viem';
+import {
+  type Intent,
+  intentToJson,
+  type Ledger,
+  REASON,
+  rollLedger,
+} from '@axion/shared';
+import {
+  type Address,
+  formatUnits,
+  type Hex,
+  keccak256,
+  stringToBytes,
+} from 'viem';
 import { SupervisorService } from '../brain/supervisor.service.js';
 import type { Env } from '../config/env.js';
 import { ChainSettings } from '../config/settings.module.js';
@@ -35,6 +47,7 @@ import {
 } from './agent.types.js';
 import { AgentsRepository } from './agents.repository.js';
 import { KeyedLock } from './keyed-lock.js';
+import { LiveExecutor } from './live-executor.service.js';
 
 /** Per side, as in the backtests: 0.30% pool fee plus 0.05% slippage. */
 export const PAPER_COST = 0.0035;
@@ -68,6 +81,7 @@ export class PaperTrader {
     private readonly supervisor: SupervisorService,
     private readonly chain: ChainSettings,
     private readonly events: AgentEvents,
+    private readonly live: LiveExecutor,
   ) {
     this.enabled = config.get('TRADER_ENABLED', { infer: true });
   }
@@ -274,57 +288,33 @@ export class PaperTrader {
       );
       return null;
     }
-    const qty = usd / (price * (1 + PAPER_COST));
     const rationale = `Buy: ${signal}. Plan ${plan.strategy}, stop ${plan.stopAtr} ATR, take-profit ${plan.takeProfitAtr} ATR.`;
-    const { intent, verdict } = gate({
+    const fill = await this.fill(ctx, {
       side: 'buy',
       usd,
-      qty,
+      qty: usd / (price * (1 + PAPER_COST)),
       price,
       rationale,
-      config: agent.config,
-      chain: this.chain.chain,
-      account: agent.account as Address,
-      agentNode: paperAgentNode(agent.id),
       ledger,
-      status: 'active',
-      now,
-      nonce: BigInt(state.nonce),
+      label: `Buy of $${usd.toFixed(2)}`,
     });
-    if (!verdict.ok) {
-      await this.record(
-        ctx,
-        'rejected',
-        'rejected',
-        `Buy of $${usd.toFixed(2)} rejected: ${REASON[verdict.code]}`,
-        {
-          code: verdict.code,
-          rationale,
-          rationaleHash: intent.rationaleHash,
-          data: { intent: intentToJson(intent), checks: verdict.checks },
-        },
-      );
-      return null;
-    }
+    if (!fill) return null;
+    // Stops sit around the price actually paid.
     const { stop, takeProfit } = stopsFor(
-      price,
+      fill.price,
       regime.atr,
       plan.stopAtr,
       plan.takeProfitAtr,
     );
-    state.ledger = ledgerToJson(
-      recordExecution(ledger, 'buy', intent.amountIn, 0, now),
-    );
-    state.nonce += 1;
-    state.cashUsd = Math.round((state.cashUsd - usd) * 100) / 100;
+    state.cashUsd = Math.round((state.cashUsd - fill.usd) * 100) / 100;
     // The supervisor's first review comes one interval after the entry, not at once.
     state.lastSupervisedAt = now;
     const position = await this.repo.insertPosition({
       agentId: agent.id,
       openedAt: now,
-      entryPrice: price,
-      qty,
-      costUsd: usd,
+      entryPrice: fill.price,
+      qty: fill.qty,
+      costUsd: fill.usd,
       stop,
       takeProfit,
     });
@@ -332,12 +322,13 @@ export class PaperTrader {
       ctx,
       'entry',
       'executed',
-      `Bought ${qty.toFixed(5)} ETH for $${usd.toFixed(2)} at ${price.toFixed(2)}`,
+      `Bought ${fill.qty.toFixed(5)} ETH for $${fill.usd.toFixed(2)} at ${fill.price.toFixed(2)}${fill.tx ? ' on-chain' : ''}`,
       {
         rationale,
-        rationaleHash: intent.rationaleHash,
+        rationaleHash: fill.intent.rationaleHash,
         data: {
-          intent: intentToJson(intent),
+          intent: intentToJson(fill.intent),
+          tx: fill.tx,
           notes,
           stop,
           takeProfit,
@@ -355,8 +346,9 @@ export class PaperTrader {
   }
 
   /**
-   * Sells the whole position. Agent exits go through the policy check; an owner's kill does
-   * not (the owner's own calls are not bound by the mandate).
+   * Sells the whole position. Agent exits go through the policy check; an owner's kill of a
+   * paper agent does not (the owner's own calls are not bound by the mandate). A live agent's
+   * sell is always its own signed intent, so the contract checks it too.
    */
   async exit(
     ctx: Ctx,
@@ -367,56 +359,32 @@ export class PaperTrader {
     byOwner = false,
   ): Promise<PositionRow | null> {
     const { agent, state, now } = ctx;
-    const proceeds =
-      Math.floor(open.qty * price * (1 - PAPER_COST) * 100) / 100;
     const ledger = rollLedger(
       ledgerFromJson(state.ledger),
       BigInt(Math.floor(now / 1000)),
     );
     const rationale = `Sell (${reason}): ${why}`;
-    const { intent, verdict } = gate({
+    const fill = await this.fill(ctx, {
       side: 'sell',
-      usd: proceeds,
+      usd: Math.floor(open.qty * price * (1 - PAPER_COST) * 100) / 100,
       qty: open.qty,
       price,
       rationale,
-      config: agent.config,
-      chain: this.chain.chain,
-      account: agent.account as Address,
-      agentNode: paperAgentNode(agent.id),
       ledger,
-      status: 'active',
-      now,
-      nonce: BigInt(state.nonce),
+      label: 'Sell',
+      force: byOwner,
     });
-    if (!verdict.ok && !byOwner) {
-      await this.record(
-        ctx,
-        'rejected',
-        'rejected',
-        `Sell rejected: ${REASON[verdict.code]}`,
-        {
-          code: verdict.code,
-          rationale,
-          rationaleHash: intent.rationaleHash,
-          data: { intent: intentToJson(intent), checks: verdict.checks },
-        },
-      );
-      return open;
-    }
+    if (!fill) return open;
+    const proceeds = fill.usd;
     const pnl = Math.round((proceeds - open.costUsd) * 100) / 100;
     const closed = await this.repo.closePosition(open.id, {
       closedAt: now,
-      exitPrice: price,
+      exitPrice: fill.price,
       proceedsUsd: proceeds,
       pnlUsd: pnl,
       exitReason: reason,
     });
     if (!closed) return null;
-    state.ledger = ledgerToJson(
-      recordExecution(ledger, 'sell', intent.amountIn, proceeds, now),
-    );
-    state.nonce += 1;
     state.cashUsd = Math.round((state.cashUsd + proceeds) * 100) / 100;
     if (
       reason === 'stop' ||
@@ -434,12 +402,13 @@ export class PaperTrader {
       ctx,
       'exit',
       'executed',
-      `Sold ${open.qty.toFixed(5)} ETH for $${proceeds.toFixed(2)} at ${price.toFixed(2)} (${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)})`,
+      `Sold ${open.qty.toFixed(5)} ETH for $${proceeds.toFixed(2)} at ${fill.price.toFixed(2)} (${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)})${fill.tx ? ' on-chain' : ''}`,
       {
         rationale,
-        rationaleHash: intent.rationaleHash,
+        rationaleHash: fill.intent.rationaleHash,
         data: {
-          intent: intentToJson(intent),
+          intent: intentToJson(fill.intent),
+          tx: fill.tx,
           reason,
           pnlUsd: pnl,
           positionId: open.id,
@@ -453,13 +422,118 @@ export class PaperTrader {
       type: 'position',
       data: closed,
     });
-    if (state.breakers.tripped && agent.status === 'active')
+    if (state.breakers.tripped && ctx.agent.status === 'active')
       await this.pause(
         ctx,
         `self-paused: ${state.breakers.tripped}`,
         'breaker',
       );
     return null;
+  }
+
+  /**
+   * Fills one side of a trade. Paper: the policy gate, then a simulated fill at the price less
+   * costs. Live: the agent's signed intent, relayed to the account and filled by the pool.
+   * Records a refusal or failure and returns null; on a fill, updates the ledger and nonce.
+   */
+  private async fill(
+    ctx: Ctx,
+    p: {
+      side: 'buy' | 'sell';
+      usd: number;
+      qty: number;
+      price: number;
+      rationale: string;
+      ledger: Ledger;
+      label: string;
+      force?: boolean;
+    },
+  ): Promise<{
+    usd: number;
+    qty: number;
+    price: number;
+    intent: Intent;
+    tx?: Hex;
+  } | null> {
+    const { agent, state, now } = ctx;
+    if (agent.mode === 'live') {
+      const r = await this.live.swap(agent, { ...p, now });
+      if (r.kind === 'failed') {
+        await this.record(
+          ctx,
+          'chain',
+          'info',
+          `${p.label} not sent: ${r.message}`,
+          {
+            rationale: p.rationale,
+            rationaleHash: r.intent?.rationaleHash,
+            data: { intent: r.intent && intentToJson(r.intent) },
+          },
+        );
+        return null;
+      }
+      state.ledger = ledgerToJson(r.ledger);
+      state.nonce = Number(r.nonce);
+      if (r.kind === 'rejected') {
+        await this.record(
+          ctx,
+          'rejected',
+          'rejected',
+          `${p.label} rejected${r.tx ? ' on-chain' : ''}: ${REASON[r.code]}`,
+          {
+            code: r.code,
+            rationale: p.rationale,
+            rationaleHash: r.intent.rationaleHash,
+            data: {
+              intent: intentToJson(r.intent),
+              checks: r.checks,
+              tx: r.tx,
+            },
+          },
+        );
+        return null;
+      }
+      const buy = p.side === 'buy';
+      const usd = Number(formatUnits(buy ? r.paid : r.out, 6));
+      const qty = Number(formatUnits(buy ? r.out : r.paid, 18));
+      return { usd, qty, price: usd / qty, intent: r.intent, tx: r.tx };
+    }
+
+    const { intent, verdict } = gate({
+      side: p.side,
+      usd: p.usd,
+      qty: p.qty,
+      price: p.price,
+      rationale: p.rationale,
+      config: agent.config,
+      chain: this.chain.chain,
+      account: agent.account as Address,
+      agentNode: paperAgentNode(agent.id),
+      ledger: p.ledger,
+      status: 'active',
+      now,
+      nonce: BigInt(state.nonce),
+    });
+    if (!verdict.ok && !p.force) {
+      await this.record(
+        ctx,
+        'rejected',
+        'rejected',
+        `${p.label} rejected: ${REASON[verdict.code]}`,
+        {
+          code: verdict.code,
+          rationale: p.rationale,
+          rationaleHash: intent.rationaleHash,
+          data: { intent: intentToJson(intent), checks: verdict.checks },
+        },
+      );
+      return null;
+    }
+    state.ledger = ledgerToJson(
+      recordExecution(p.ledger, p.side, intent.amountIn, p.usd, now),
+    );
+    state.nonce += 1;
+    return { usd: p.usd, qty: p.qty, price: p.price, intent };
   }
 
   private async dataFailure(ctx: Ctx, issue: string): Promise<void> {
@@ -483,6 +557,23 @@ export class PaperTrader {
     ctx.state.pausedReason = reason;
     await this.record(ctx, kind, 'info', `Paused: ${reason}`);
     await this.save(ctx);
+    // A live agent's breaker also pauses it in ENS, with its own signature, so the contract
+    // refuses its intents until the owner signs it active again.
+    if (kind === 'breaker' && ctx.agent.mode === 'live') {
+      try {
+        const tx = await this.live.report(ctx.agent, `paused: ${reason}`, true);
+        await this.record(ctx, 'chain', 'info', 'Paused itself in ENS', {
+          data: { tx },
+        });
+      } catch (e) {
+        await this.record(
+          ctx,
+          'chain',
+          'info',
+          `Could not pause itself in ENS: ${(e as Error).message}`,
+        );
+      }
+    }
   }
 
   async record(

@@ -2,26 +2,27 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { predictAccountAddress } from "@axion/shared";
 import { useEffect, useState } from "react";
 import { AxionLogo } from "@/components/brand/axion-mark";
 import { GlowRing, Orbit } from "@/components/fx/orbit";
 import { CopyButton, HexStream, PasswordField } from "@/components/ui/bits";
 import { Icon } from "@/components/ui/icon";
 import { useHydrated, useSigner, wait } from "@/lib/hooks";
+import { api } from "@/lib/api";
 import {
-  accountAddressFrom,
-  deriveSeedMaterial,
   isValidMnemonic,
   newMnemonic,
   normalizePhrase,
   pickConfirmIndexes,
-  publicKeyFrom,
-  randomHex,
   sealPhrase,
   short,
   type Vault,
 } from "@/lib/pq";
-import { STARTING_BALANCES, useAxion } from "@/lib/store";
+import { lock, signIn, useSession } from "@/lib/session";
+import { signer } from "@/lib/signer";
+import { useAxion } from "@/lib/store";
+import type { AccountInfo, ChainConfig } from "@/lib/types";
 
 type Mode = "create" | "import";
 type Step = "start" | "import" | "password" | "keygen" | "phrase" | "confirm" | "name" | "deploy";
@@ -35,8 +36,6 @@ const RAIL: { key: Step; label: string; modes: Mode[] }[] = [
   { key: "name", label: "Claim name", modes: ["create", "import"] },
   { key: "deploy", label: "Deploy", modes: ["create", "import"] },
 ];
-
-const TAKEN = new Set(["alice", "bob", "vitalik", "trader", "axion", "admin"]);
 
 type LogLine = { text: string; value?: string };
 
@@ -71,7 +70,13 @@ export default function CreatePage() {
   const [tick, setTick] = useState(0);
 
   const [deployStage, setDeployStage] = useState(0);
-  const signer = useSigner();
+  const [chain, setChain] = useState<ChainConfig | null>(null);
+  const [nameState, setNameState] = useState<{ label: string; available: boolean; reason?: string } | null>(null);
+  const [txs, setTxs] = useState<string[]>([]);
+  const [deployError, setDeployError] = useState<string | null>(null);
+  const [existingAccount, setExistingAccount] = useState<AccountInfo | null>(null);
+  const progress = useSigner();
+  const root = chain?.deployment?.rootName ?? "axion.eth";
 
   useEffect(() => {
     if (!startedAt || finishedAt) return;
@@ -114,36 +119,45 @@ export default function CreatePage() {
   async function runKeygen(words: string) {
     setLog([]);
     setKeyReady(false);
+    setError(null);
     const push = (l: LogLine) => setLog((cur) => [...cur, l]);
-    const pace = 420;
-
-    const seedP = deriveSeedMaterial(words);
-    push(
-      mode === "create"
-        ? { text: "Entropy 256 bits → 24 words", value: "BIP-39" }
-        : { text: "24 words · checksum valid", value: "BIP-39" },
-    );
-    await wait(pace);
-    push({ text: "PBKDF2-SHA512 · 2,048 rounds", value: "64 B seed" });
-    const seed = await seedP;
-    await wait(pace);
-    push({ text: "HKDF-SHA256 → SK.seed ‖ SK.prf ‖ PK.seed", value: "48 B" });
-    await wait(pace);
-    push({ text: "SLH-DSA-SHA2-128s · d=7 · h′=9 → PK.root", value: "hypertree" });
-    const pub = await publicKeyFrom(seed);
-    await wait(pace);
-    push({ text: "Public key = PK.seed ‖ PK.root", value: short(pub, 10, 6) });
-    setPqPub(pub);
-    const sealed = await sealPhrase(words, password);
-    setVault(sealed);
-    push({ text: "Vault · PBKDF2 600k + AES-GCM → this browser", value: "sealed" });
-    const addr = await accountAddressFrom(pub);
-    await wait(pace);
-    push({ text: "CREATE2 account address", value: short(addr, 8, 6) });
-    setAddress(addr);
-    setPassword("");
-    setPassword2("");
-    setKeyReady(true);
+    try {
+      push(
+        mode === "create"
+          ? { text: "Entropy 256 bits → 24 words", value: "BIP-39" }
+          : { text: "24 words · checksum valid", value: "BIP-39" },
+      );
+      const config = await api<ChainConfig>("/chain");
+      setChain(config);
+      const loaded = progress.run(() => signer.load(words));
+      push({ text: "PBKDF2-SHA512 → HKDF-SHA256 → 48 B seed", value: "in a worker" });
+      const { publicKey } = await loaded;
+      push({ text: "SLH-DSA-SHA2-128s keygen · d=7 · h′=9 → PK.root", value: "hypertree" });
+      push({ text: "Public key = PK.seed ‖ PK.root", value: short(publicKey, 10, 6) });
+      setPqPub(publicKey);
+      const sealed = await sealPhrase(words, password);
+      setVault(sealed);
+      push({ text: "Vault · PBKDF2 600k + AES-GCM → this browser", value: "sealed" });
+      const addr = predictAccountAddress({ factory: config.factory, implementation: config.implementation, publicKey });
+      push({ text: "CREATE2 account address", value: short(addr, 8, 6) });
+      setAddress(addr);
+      useSession.setState({ publicKey, status: "unlocking" });
+      await progress.run(() => signIn(addr));
+      useSession.setState({ status: "ready" });
+      push({ text: "Signed in: SLH-DSA signature, 7,856 B", value: "no ECDSA" });
+      if (mode === "import") {
+        const info = await api<AccountInfo>("/account");
+        if (info.deployed && info.label) setExistingAccount(info);
+      }
+      progress.reset();
+      setPassword("");
+      setPassword2("");
+      setKeyReady(true);
+    } catch (e) {
+      lock();
+      progress.reset();
+      setError((e as Error).message);
+    }
   }
 
   function afterKeygen() {
@@ -152,9 +166,21 @@ export default function CreatePage() {
       setAnswers({});
       setRevealed(false);
       setStep("phrase");
+    } else if (existingAccount) {
+      adopt(existingAccount.label!, existingAccount.deployTx);
+      setDeployStage(5);
+      setStep("deploy");
     } else {
       setStep("name");
     }
+  }
+
+  function adopt(name: string, deployTx: string | null) {
+    const done = Date.now();
+    setFinishedAt(done);
+    if (existing) forget();
+    setWallet({ label: name, ens: `${name}.${root}`, address, pqPub, vault: vault!, createdAt: done, deployTx });
+    setPhrase("");
   }
 
   function submitConfirm(e: React.FormEvent) {
@@ -168,36 +194,52 @@ export default function CreatePage() {
 
   const labelClean = label.trim().toLowerCase();
   const labelValid = /^[a-z0-9-]{3,24}$/.test(labelClean) && !labelClean.startsWith("-");
-  const labelTaken = TAKEN.has(labelClean);
+  const labelTaken = nameState?.label === labelClean && !nameState.available;
+  const labelChecked = nameState?.label === labelClean && nameState.available;
+
+  useEffect(() => {
+    if (step !== "name" || !labelValid) return;
+    const t = setTimeout(() => {
+      api<{ label: string; available: boolean; reason?: string }>(`/chain/names/${labelClean}`)
+        .then(setNameState)
+        .catch(() => setNameState(null));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [labelClean, labelValid, step]);
 
   async function deploy(e: React.FormEvent) {
     e.preventDefault();
     if (!labelValid || labelTaken || !vault) return;
     setStep("deploy");
     setDeployStage(0);
-    await signer.sign(1600);
-    setDeployStage(1);
-    await wait(900);
-    setDeployStage(2);
-    await wait(900);
-    setDeployStage(3);
-    await wait(800);
-    setDeployStage(4);
-    await wait(700);
-    setDeployStage(5);
-    const done = Date.now();
-    setFinishedAt(done);
-    if (existing) forget();
-    setWallet({
-      label: labelClean,
-      ens: `${labelClean}.axion.eth`,
-      address,
-      pqPub,
-      vault,
-      createdAt: done,
-      deployTx: "0x" + randomHex(32),
-    });
-    setPhrase("");
+    setDeployError(null);
+    setTxs([]);
+    if (!chain?.live) {
+      // No chain on this server: keep the wallet; the account deploys once one is connected.
+      setDeployStage(5);
+      adopt(labelClean, null);
+      return;
+    }
+    try {
+      const deployed = await api<{ tx: string; address: string; ensName: string }>("/account/deploy", { body: { label: labelClean } });
+      if (deployed.address.toLowerCase() !== address.toLowerCase()) throw new Error("The factory deployed another address");
+      setTxs([deployed.tx]);
+      setDeployStage(1);
+      await wait(350);
+      setDeployStage(2);
+      await wait(350);
+      setDeployStage(3);
+      if (chain.faucet) {
+        const f = await api<{ txs: string[] }>("/account/faucet", { method: "POST" });
+        setTxs((t) => [...t, ...f.txs]);
+      }
+      setDeployStage(4);
+      await wait(300);
+      setDeployStage(5);
+      adopt(labelClean, deployed.tx);
+    } catch (err) {
+      setDeployError((err as Error).message);
+    }
   }
 
   const railSteps = RAIL.filter((r) => r.modes.includes(mode));
@@ -365,9 +407,27 @@ export default function CreatePage() {
                       </li>
                     ))}
                   </ul>
-                  <button type="button" disabled={!keyReady} onClick={afterKeygen} className="btn btn-primary btn-lg mt-7 w-[220px]">
-                    {keyReady ? "Continue" : "Working…"} <Icon name="arrow-right" size={14} />
-                  </button>
+                  {!keyReady && progress.progress !== null ? (
+                    <div className="mt-6">
+                      <HexStream progress={progress.progress} seed={progress.seed} />
+                    </div>
+                  ) : null}
+                  {error ? (
+                    <p className="mt-5 text-[13px] text-[#ff8aa6]" role="alert">
+                      {error}
+                    </p>
+                  ) : null}
+                  <div className="mt-7 flex gap-3">
+                    <button type="button" disabled={!keyReady} onClick={afterKeygen} className="btn btn-primary btn-lg w-[220px]">
+                      {keyReady ? (existingAccount ? `Open ${existingAccount.ensName}` : "Continue") : error ? "Stopped" : "Working…"}{" "}
+                      <Icon name="arrow-right" size={14} />
+                    </button>
+                    {error ? (
+                      <button type="button" className="btn btn-dark btn-lg" onClick={() => setStep("password")}>
+                        Back
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               </section>
             ) : null}
@@ -430,7 +490,7 @@ export default function CreatePage() {
                     eyebrow="Claim name"
                     title="Pick your"
                     accent="ENS name."
-                    body="Your account owns it, so only your PQ key can edit it. Agents you spawn live under it."
+                    body="Your account owns it, so only your PQ key can edit it. Agents you create live under it."
                   />
                   <div className="relative mt-8">
                     <input
@@ -444,7 +504,7 @@ export default function CreatePage() {
                       spellCheck={false}
                     />
                     <span className="mono pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[14px] text-white/40">
-                      .axion.eth
+                      .{root}
                     </span>
                   </div>
                   <p className="mt-3 h-5 text-[12.5px]">
@@ -453,20 +513,26 @@ export default function CreatePage() {
                     ) : !labelValid ? (
                       <span className="text-[#ff8aa6]">3–24 characters: a–z, 0–9, hyphen.</span>
                     ) : labelTaken ? (
-                      <span className="text-[#ff8aa6]">{labelClean}.axion.eth is taken.</span>
+                      <span className="text-[#ff8aa6]">
+                        {nameState?.reason ?? `${labelClean}.${root} is taken.`}
+                      </span>
+                    ) : labelChecked ? (
+                      <span className="text-[var(--cyan)]">
+                        {labelClean}.{root} is available{chain?.live ? "" : " (no chain connected: it is claimed when one is)"}.
+                      </span>
                     ) : (
-                      <span className="text-[var(--cyan)]">{labelClean}.axion.eth is available.</span>
+                      <span className="text-white/35">Checking {labelClean}.{root}…</span>
                     )}
                   </p>
-                  <button type="submit" disabled={!labelValid || labelTaken} className="btn btn-primary btn-lg mt-6 w-[260px]">
-                    Sign & deploy <Icon name="arrow-right" size={14} />
+                  <button type="submit" disabled={!labelValid || !labelChecked} className="btn btn-primary btn-lg mt-6 w-[260px]">
+                    {chain?.live ? "Deploy" : "Continue"} <Icon name="arrow-right" size={14} />
                   </button>
                 </div>
                 <div className="panel self-start p-5">
                   <p className="eyebrow">Preview</p>
                   <p className="mt-4 text-[22px] tracking-[-0.02em]">
                     {labelValid ? labelClean : "yourname"}
-                    <span className="text-white/35">.axion.eth</span>
+                    <span className="text-white/35">.{root}</span>
                   </p>
                   <dl className="mt-5 grid gap-3 text-[12.5px]">
                     <Row k="Owner" v={short(address, 8, 6)} />
@@ -495,20 +561,33 @@ export default function CreatePage() {
                 </div>
                 <div>
                   <StepHead eyebrow="Deploy" title="Putting it" accent="on-chain." />
-                  {deployStage === 0 ? (
+                  {deployError ? (
                     <div className="panel mt-7 p-4">
-                      <p className="mb-3 text-[12.5px] text-white/60">Signing the deployment intent</p>
-                      <HexStream progress={signer.progress ?? 0} seed={signer.seed} />
+                      <p className="text-[13px] text-[#ff8aa6]" role="alert">
+                        {deployError}
+                      </p>
+                      <button type="button" className="btn btn-dark mt-3" onClick={() => setStep("name")}>
+                        Back
+                      </button>
                     </div>
                   ) : null}
                   <ul className="mt-6 flex flex-col">
-                    {[
-                      "Deployment intent signed with SLH-DSA",
-                      "Relayer submits the transaction (pays gas only)",
-                      "AxionFactory.deploy(pqPubKey) at the CREATE2 address",
-                      `${labelClean}.axion.eth issued, owned by the account`,
-                      `Sepolia faucet: ${STARTING_BALANCES.USDC.toLocaleString()} USDC · ${STARTING_BALANCES.WETH} WETH`,
-                    ].map((t, i) => (
+                    {(chain?.live
+                      ? [
+                          `Relayer sends AxionFactory.createAccount (pays gas only)${txs[0] ? ` · ${short(txs[0], 8, 6)}` : ""}`,
+                          `Account at the predicted address ${short(address, 8, 6)}`,
+                          `${labelClean}.${root} issued, owned by the account`,
+                          chain.faucet ? "Test faucet: 1,000 USDC · 0.5 WETH" : "No faucet on this network",
+                          "Owner key: SLH-DSA only, no ECDSA",
+                        ]
+                      : [
+                          "Key generated and vault sealed",
+                          "Signed in to the Axion server",
+                          `${labelClean}.${root} reserved in this browser`,
+                          "No chain connected: agents trade on paper",
+                          "Deploy later from the overview",
+                        ]
+                    ).map((t, i) => (
                       <li
                         key={t}
                         className={`flex items-center gap-3 border-b border-white/[0.06] py-3 text-[13.5px] transition ${i < deployStage ? "text-white" : i === deployStage ? "text-white/70" : "text-white/25"}`}

@@ -24,6 +24,10 @@ const createdAt = () =>
 export const accounts = sqliteTable('accounts', {
   address: text().primaryKey(),
   publicKey: text('public_key').notNull().unique(),
+  /** ENS label claimed at deployment (alice for alice.axion.eth). */
+  label: text(),
+  deployTx: text('deploy_tx'),
+  deployedAt: integer('deployed_at'),
   createdAt: createdAt(),
 });
 
@@ -81,12 +85,22 @@ export const agents = sqliteTable(
     model: text({ mode: 'json' }).$type<ModelRef>().notNull(),
     plan: text({ mode: 'json' }).$type<StoredPlan>(),
     state: text({ mode: 'json' }).$type<AgentState>().notNull(),
+    /** ENS label under the account's name (trader → trader.alice.axion.eth). */
+    ensLabel: text('ens_label').notNull().default('trader'),
+    /** Live mode: the agent's ENS node and its SLH-DSA key (secret sealed like LLM keys). */
+    agentNode: text('agent_node'),
+    agentPublicKey: text('agent_public_key'),
+    agentSecret: text('agent_secret'),
+    liveAt: integer('live_at'),
     createdAt: createdAt(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
   },
-  (t) => [index('agents_account_idx').on(t.account, t.name)],
+  (t) => [
+    index('agents_account_idx').on(t.account, t.name),
+    uniqueIndex('agents_ens_label_idx').on(t.account, t.ensLabel),
+  ],
 );
 
 /** Paper positions (live ones are on-chain). */
@@ -138,6 +152,70 @@ export const decisions = sqliteTable(
   (t) => [index('decisions_agent_idx').on(t.agentId, t.id)],
 );
 
+/**
+ * Every transaction the relayer sends, saved before it is sent: what was asked, the hash,
+ * and how it ended. A restart finds anything still in flight here.
+ */
+export const chainTxs = sqliteTable(
+  'chain_txs',
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    kind: text().$type<ChainTxKind>().notNull(),
+    account: text(),
+    agentId: text('agent_id'),
+    status: text()
+      .$type<'pending' | 'sent' | 'confirmed' | 'reverted' | 'failed'>()
+      .notNull(),
+    hash: text(),
+    request: text({ mode: 'json' }).$type<Record<string, unknown>>(),
+    error: text(),
+    gasUsed: integer('gas_used'),
+    blockNumber: integer('block_number'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    index('chain_txs_account_idx').on(t.account, t.id),
+    index('chain_txs_status_idx').on(t.status),
+  ],
+);
+
+/** Events from Axion accounts and the resolver, as the indexer read them. */
+export const chainEvents = sqliteTable(
+  'chain_events',
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    blockNumber: integer('block_number').notNull(),
+    txHash: text('tx_hash').notNull(),
+    logIndex: integer('log_index').notNull(),
+    address: text().notNull(),
+    name: text().notNull(),
+    args: text({ mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+    at: integer().notNull(),
+  },
+  (t) => [
+    uniqueIndex('chain_events_log_idx').on(t.txHash, t.logIndex),
+    index('chain_events_address_idx').on(t.address, t.id),
+  ],
+);
+
+export const indexerState = sqliteTable('indexer_state', {
+  key: text().primaryKey(),
+  value: text().notNull(),
+});
+
+export type ChainTxKind =
+  | 'deploy'
+  | 'faucet'
+  | 'owner-calls'
+  | 'owner-swap'
+  | 'agent-intent'
+  | 'agent-report'
+  | 'oracle'
+  | 'keeper';
+export type ChainTxRow = typeof chainTxs.$inferSelect;
+export type ChainEventRow = typeof chainEvents.$inferSelect;
+
 export type DecisionKind =
   | 'plan'
   | 'entry'
@@ -147,7 +225,9 @@ export type DecisionKind =
   | 'supervisor'
   | 'breaker'
   | 'data'
-  | 'status';
+  | 'status'
+  /** Transactions and ENS changes of a live agent. */
+  | 'chain';
 export type DecisionRow = typeof decisions.$inferSelect;
 export type AgentRow = typeof agents.$inferSelect;
 export type PositionRow = typeof positions.$inferSelect;

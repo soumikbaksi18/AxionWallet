@@ -8,3 +8,6 @@ export * from "./ens.js";
 export * from "./account.js";
 export * from "./auth.js";
 export * from "./operations.js";
+export * from "./abi.js";
+export * from "./deployment.js";
+export * from "./records.js";

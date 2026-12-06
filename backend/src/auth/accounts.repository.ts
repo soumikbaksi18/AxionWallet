@@ -26,6 +26,36 @@ export class AccountsRepository {
     await this.db.insert(accounts).values(owner).onConflictDoNothing();
   }
 
+  async row(address: string) {
+    const [row] = await this.db
+      .select()
+      .from(accounts)
+      .where(eq(accounts.address, address))
+      .limit(1);
+    return row ?? null;
+  }
+
+  async setDeployed(
+    address: string,
+    label: string,
+    deployTx: string,
+    at: number,
+  ): Promise<void> {
+    await this.db
+      .update(accounts)
+      .set({ label, deployTx, deployedAt: at })
+      .where(eq(accounts.address, address));
+  }
+
+  /** Addresses of accounts the relayer deployed, for the indexer. */
+  async deployedAddresses(): Promise<string[]> {
+    const rows = await this.db
+      .select({ address: accounts.address })
+      .from(accounts)
+      .where(isNotNull(accounts.deployedAt));
+    return rows.map((r) => r.address);
+  }
+
   async saveChallenge(
     nonce: string,
     payload: string,

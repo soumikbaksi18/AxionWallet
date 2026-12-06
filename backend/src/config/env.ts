@@ -55,6 +55,22 @@ export const envSchema = z
       'must be 32 bytes of hex',
     ),
 
+    /**
+     * Live trading. The deployment file comes from contracts/script (DeployLocal or Deploy) and
+     * overrides the addresses above. Without RPC_URL and RELAYER_PRIVATE_KEY agents trade on paper only.
+     */
+    DEPLOYMENT_FILE: optional(),
+    RPC_URL: optional(),
+    /** Pays gas for relayed transactions and nothing else. Never the owner's or an agent's key. */
+    RELAYER_PRIVATE_KEY: optional(),
+    /** Push market prices to a FeedOracle the relayer feeds (test networks). */
+    ORACLE_FEEDER: z.stringbool().default(true),
+    /** Keep the test pool at the oracle price before each live trade (needs mintable test tokens). */
+    POOL_KEEPER: z.stringbool().default(true),
+    /** Let accounts mint test USDC and WETH (needs mintable test tokens). */
+    FAUCET: z.stringbool().default(true),
+    INDEXER_ENABLED: z.stringbool().default(true),
+
     /** The server's own model, used by agents whose owner added no key. */
     LLM_PROVIDER: z
       .enum(['deepseek', 'sarvam', 'openai', 'anthropic'])
@@ -79,6 +95,16 @@ export const envSchema = z
     OBSERVE_APP_SECRET: optional(),
   })
   .superRefine((env, ctx) => {
+    if (
+      env.RELAYER_PRIVATE_KEY &&
+      !/^0x[0-9a-fA-F]{64}$/.test(env.RELAYER_PRIVATE_KEY)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RELAYER_PRIVATE_KEY'],
+        message: 'must be 32 bytes of 0x hex',
+      });
+    }
     if (env.NODE_ENV !== 'production') return;
     if (!env.JWT_SECRET)
       ctx.addIssue({

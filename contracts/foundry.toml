@@ -11,7 +11,10 @@ optimizer_runs = 200
 bytecode_hash = "none"
 # Tests call test/ffi/axion.mjs (built on @axion/shared) for real SLH-DSA keys and signatures.
 ffi = true
-fs_permissions = [{ access = "read", path = "./node_modules/@uniswap/v4-core/out" }]
+fs_permissions = [
+  { access = "read", path = "./node_modules/@uniswap/v4-core/out" },
+  { access = "read-write", path = "./deployments" },
+]
 remappings = [
   "forge-std/=node_modules/@uniswap/v4-core/lib/forge-std/src/",
   "@uniswap/v4-core/=node_modules/@uniswap/v4-core/",
