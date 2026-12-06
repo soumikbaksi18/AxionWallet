@@ -1,0 +1,99 @@
+{
+  "chainId": 11155111,
+  "confirmations": 12,
+  "deployment": "Sepolia test balances",
+  "endBlock": {
+    "hash": "0x9413d1363037d6e9530a5f23c28205fdc0573fe7fae57d4bfca172710cfbb9b5",
+    "number": "12281835"
+  },
+  "exclusions": [
+    "local skips",
+    "reverts without agent events",
+    "fees excluded from v1 test-token P&L"
+  ],
+  "inputs": {
+    "account": "0xc169635817b23C031c50F8DcdABa29Af3179F0bE",
+    "agent": "0xd15bf162fe8d786eb057bff598079fa00124e203b0f35658441508017379783b",
+    "b0": "12281830",
+    "b1": "12281835",
+    "baseDecimals": 6,
+    "baseToken": "0x3926A1DC788fd15550C642877f71Aab100D57030",
+    "evidence": {
+      "feesWei": "1686196986637",
+      "rejectionsByCode": {
+        "STATUS_PAUSED": 1
+      },
+      "transactionHashes": [
+        "0x66a645be05d912f2b8390bf096abc6486ff92f05d4745f96e4e50c60a796f253",
+        "0x79b147a5fb2fc1972183ff64f79a996b204aa59d52dfb49ad95d742c8070d735",
+        "0xb08540700e113e7e7e30f633f054ac23f27b71a6c421211f9b256b10e5a42ac1"
+      ]
+    },
+    "gasUsed": "3177301",
+    "prices": [
+      {
+        "block": "12281822",
+        "logIndex": 10,
+        "usdPrice": "1408370000000000000000"
+      },
+      {
+        "block": "12281830",
+        "logIndex": 4,
+        "usdPrice": "1411560000000000000000"
+      }
+    ],
+    "rejections": 1,
+    "tokenDecimals": 18,
+    "trades": [
+      {
+        "amountIn": "28340000",
+        "amountOut": "20013549069505664",
+        "block": "12281832",
+        "logIndex": 103,
+        "tokenIn": "0x3926A1DC788fd15550C642877f71Aab100D57030",
+        "tokenOut": "0xd83Ec3a735554DF5Be2e844875B9b0F4E9F1E3BE",
+        "tx": "0xb08540700e113e7e7e30f633f054ac23f27b71a6c421211f9b256b10e5a42ac1"
+      },
+      {
+        "amountIn": "5000000",
+        "amountOut": "3530287667513870",
+        "block": "12281833",
+        "logIndex": 147,
+        "tokenIn": "0x3926A1DC788fd15550C642877f71Aab100D57030",
+        "tokenOut": "0xd83Ec3a735554DF5Be2e844875B9b0F4E9F1E3BE",
+        "tx": "0x79b147a5fb2fc1972183ff64f79a996b204aa59d52dfb49ad95d742c8070d735"
+      }
+    ]
+  },
+  "name": "trader.demo-mlntsp.axion.eth",
+  "schema": "axion-scorecard-1",
+  "score": {
+    "account": "0xc169635817b23C031c50F8DcdABa29Af3179F0bE",
+    "agent": "0xd15bf162fe8d786eb057bff598079fa00124e203b0f35658441508017379783b",
+    "b0": "12281830",
+    "b1": "12281835",
+    "drawdownBps": 31,
+    "gasUsed": "3177301",
+    "payload": "{\"v\":1,\"agent\":\"0xd15bf162fe8d786eb057bff598079fa00124e203b0f35658441508017379783b\",\"account\":\"0xc169635817b23c031c50f8dcdaba29af3179f0be\",\"b0\":12281830,\"b1\":12281835,\"tier\":1,\"trades\":2,\"sells\":0,\"wins\":0,\"pnl\":\"-0.106462\",\"realized\":\"0.000000\",\"drawdownBps\":31,\"rejections\":1,\"gas\":\"3177301\"}",
+    "pnl": "-106462",
+    "realized": "0",
+    "rejections": 1,
+    "scoreHash": "0x01a18a079eafada12a76fc25e8efa1bdb85712868981cc0c253ca1f140f59a71",
+    "sells": 0,
+    "tier": 1,
+    "trades": 2,
+    "version": 1,
+    "wins": 0
+  },
+  "startBlock": {
+    "hash": "0xdcf6c826b4416c45c689e230a60fad2b27a1129ad2fc988047b3f3c350d6a4a1",
+    "number": "12281830"
+  },
+  "valuation": {
+    "baseToken": "0x3926A1DC788fd15550C642877f71Aab100D57030",
+    "method": "V1 last observed oracle price; use cost basis until a mark exists",
+    "oracle": "0xB73Dfc03c7d0Dd6447e8178307A79b0C53B2bCb9",
+    "tradedToken": "0xd83Ec3a735554DF5Be2e844875B9b0F4E9F1E3BE"
+  },
+  "digest": "0x97a21a44ada4a0285497d59f19e7e60e890353ceccd9c17156c50d2a98422f64"
+}
