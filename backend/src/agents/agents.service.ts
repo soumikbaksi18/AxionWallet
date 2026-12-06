@@ -30,6 +30,17 @@ import { AgentEvents } from './agent-events.js';
 import { AgentsRepository } from './agents.repository.js';
 import { PaperTrader } from './paper-trader.service.js';
 
+const LIVE_ONLY_SIGNED =
+  'A live agent changes only through ENS records the owner signs: use the live endpoints';
+
+const isUniqueViolation = (e: unknown): boolean => {
+  for (let c: unknown = e; c; c = (c as { cause?: unknown }).cause) {
+    const code = (c as { code?: string }).code ?? '';
+    if (code.startsWith('SQLITE_CONSTRAINT')) return true;
+  }
+  return false;
+};
+
 export type NewAgent = {
   name: string;
   timeframe: Timeframe;
@@ -63,7 +74,7 @@ export class AgentsService {
       cashUsd: input.config.allocationUsd,
       nonce: 0,
     };
-    const agent = await this.repo.create({
+    const agent = await this.insertWithLabel(account, {
       id: randomUUID(),
       account,
       name: input.name,
@@ -180,10 +191,8 @@ export class AgentsService {
 
   start(account: string, id: string, mode: 'paper' | 'live') {
     return this.mutate(account, id, async (agent, now) => {
-      if (mode === 'live')
-        throw new ConflictException(
-          'Live trading needs the on-chain account and relayer, which are not connected yet. Use paper mode.',
-        );
+      if (mode === 'live' || agent.mode === 'live')
+        throw new ConflictException(LIVE_ONLY_SIGNED);
       if (agent.status === 'revoked')
         throw new ConflictException('This agent was killed');
       if (agent.status === 'active')
@@ -203,6 +212,7 @@ export class AgentsService {
 
   pause(account: string, id: string) {
     return this.mutate(account, id, async (agent) => {
+      if (agent.mode === 'live') throw new ConflictException(LIVE_ONLY_SIGNED);
       if (agent.status !== 'active')
         throw new ConflictException('The agent is not running');
       return {
@@ -215,6 +225,7 @@ export class AgentsService {
 
   resume(account: string, id: string) {
     return this.mutate(account, id, async (agent, now) => {
+      if (agent.mode === 'live') throw new ConflictException(LIVE_ONLY_SIGNED);
       if (agent.status !== 'paused')
         throw new ConflictException('The agent is not paused');
       if (now >= agent.config.expiresAt)
@@ -238,6 +249,7 @@ export class AgentsService {
       const agent = await this.owned(account, id);
       if (agent.status === 'revoked')
         throw new ConflictException('Already killed');
+      if (agent.mode === 'live') throw new ConflictException(LIVE_ONLY_SIGNED);
       const now = Date.now();
       const ctx = { agent, state: structuredClone(agent.state), now };
       const open = await this.repo.openPosition(id);
@@ -276,6 +288,7 @@ export class AgentsService {
     return this.mutate(account, id, async (agent) => {
       if (agent.status === 'revoked')
         throw new ConflictException('This agent was killed');
+      if (agent.mode === 'live') throw new ConflictException(LIVE_ONLY_SIGNED);
       const config = { ...agent.config, ...changes };
       if (config.dailyCapUsd > config.allocationUsd)
         throw new UnprocessableEntityException(
@@ -320,6 +333,10 @@ export class AgentsService {
       const agent = await this.owned(account, id);
       if (agent.status === 'active')
         throw new ConflictException('Pause or kill the agent first');
+      if (agent.mode === 'live' && agent.status !== 'revoked')
+        throw new ConflictException(
+          'Revoke the live agent in ENS before deleting it',
+        );
       await this.repo.remove(account, id);
     });
   }
@@ -328,6 +345,30 @@ export class AgentsService {
     const agent = await this.repo.find(account, id);
     if (!agent) throw new NotFoundException('No such agent');
     return agent;
+  }
+
+  /**
+   * Inserts with the first free ENS label (`trader`, `trader-2`, ...). The unique index decides
+   * between two creates that pick the same one; the loser tries the next.
+   */
+  private async insertWithLabel(
+    account: string,
+    row: Omit<Parameters<AgentsRepository['create']>[0], 'ensLabel'>,
+  ): Promise<AgentRow> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const taken = new Set(await this.repo.ensLabels(account));
+      let n = 1;
+      while (taken.has(n === 1 ? 'trader' : `trader-${n}`)) n++;
+      const ensLabel = n === 1 ? 'trader' : `trader-${n}`;
+      try {
+        return await this.repo.create({ ...row, ensLabel });
+      } catch (e) {
+        if (!isUniqueViolation(e)) throw e;
+      }
+    }
+    throw new ConflictException(
+      'Could not pick a name for the agent: try again',
+    );
   }
 
   private async checkModel(account: string, model: ModelRef) {

@@ -14,7 +14,17 @@ import {
 type AgentChanges = Partial<
   Pick<
     AgentRow,
-    'name' | 'status' | 'mode' | 'config' | 'model' | 'plan' | 'state'
+    | 'name'
+    | 'status'
+    | 'mode'
+    | 'config'
+    | 'model'
+    | 'plan'
+    | 'state'
+    | 'agentNode'
+    | 'agentPublicKey'
+    | 'agentSecret'
+    | 'liveAt'
   >
 >;
 
@@ -51,6 +61,24 @@ export class AgentsRepository {
       .where(eq(agents.id, id))
       .limit(1);
     return row ?? null;
+  }
+
+  /** The live agent with this ENS node, if any. */
+  async byNode(agentNode: string): Promise<AgentRow | null> {
+    const [row] = await this.db
+      .select()
+      .from(agents)
+      .where(and(eq(agents.agentNode, agentNode), eq(agents.mode, 'live')))
+      .limit(1);
+    return row ?? null;
+  }
+
+  async ensLabels(account: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ label: agents.ensLabel })
+      .from(agents)
+      .where(eq(agents.account, account));
+    return rows.map((r) => r.label);
   }
 
   async activeIds(): Promise<string[]> {

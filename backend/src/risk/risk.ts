@@ -153,7 +153,8 @@ export const unitsToUsd = (v: bigint) => Number(formatUnits(v, 6));
 
 /**
  * Builds the intent the agent would sign and checks it with the contract's policy. The
- * oracle quote is the current price; minAmountOut sits at the mandate's slippage floor.
+ * oracle quote is the current price, or the on-chain oracle's own quote when given (live
+ * mode); minAmountOut sits at the mandate's slippage floor.
  */
 export function gate(p: {
   side: 'buy' | 'sell';
@@ -169,14 +170,18 @@ export function gate(p: {
   status: 'active' | 'paused' | 'revoked';
   now: number;
   nonce: bigint;
+  /** The on-chain oracle's quote for exactly this amountIn. */
+  oracleAmountOut?: bigint;
+  /** Exact amountIn in token units, instead of one derived from usd or qty. */
+  amountIn?: bigint;
 }): { intent: Intent; verdict: Verdict } {
   const mandate = toMandate(p.config, p.chain);
   const nowSec = BigInt(Math.floor(p.now / 1000));
   const buy = p.side === 'buy';
-  const amountIn = buy ? usdUnits(p.usd) : wethUnits(p.qty);
-  const oracleOut = buy
-    ? wethUnits(p.usd / p.price)
-    : usdUnits(p.qty * p.price);
+  const amountIn = p.amountIn ?? (buy ? usdUnits(p.usd) : wethUnits(p.qty));
+  const oracleOut =
+    p.oracleAmountOut ??
+    (buy ? wethUnits(p.usd / p.price) : usdUnits(p.qty * p.price));
   const intent = makeIntent({
     agentNode: p.agentNode,
     tokenIn: buy ? p.chain.usdc : p.chain.weth,

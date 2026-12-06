@@ -1,67 +1,104 @@
 "use client";
 
+import { type IntentJson, intentFromJson, OWNER_NODE } from "@axion/shared";
 import Link from "next/link";
 import { useState } from "react";
+import { formatUnits, isAddressEqual, parseUnits } from "viem";
 import { GlowRing } from "@/components/fx/orbit";
 import { CopyButton, HexStream } from "@/components/ui/bits";
 import { Icon } from "@/components/ui/icon";
-import { useSigner, wait } from "@/lib/hooks";
+import { api } from "@/lib/api";
+import { useApi, useSigner } from "@/lib/hooks";
 import { short } from "@/lib/pq";
-import { DEFAULT_POOL, type Intent } from "@/lib/policy";
-import { settle } from "@/lib/sim";
-import { dayKey, ETH_USD, usd, useAxion, type FeedItem } from "@/lib/store";
+import { useSession } from "@/lib/session";
+import { signer as worker } from "@/lib/signer";
+import { usd } from "@/lib/store";
+import type { AccountInfo, ChainConfig } from "@/lib/types";
 
-type Stage = "form" | "review" | "signing" | "submitted" | "done";
+type Stage = "form" | "review" | "signing" | "done";
+type Quote = { intent: IntentJson; expectedOut: string; minOut: string; chainId: number };
+type Sym = "USDC" | "WETH";
+const DECIMALS: Record<Sym, number> = { USDC: 6, WETH: 18 };
+const SLIPPAGE_BPS = 50;
 
 export default function SwapPage() {
-  const wallet = useAxion((s) => s.wallet)!;
-  const balances = useAxion((s) => s.balances);
-  const score = useAxion((s) => s.score);
-  const feedLen = useAxion((s) => s.feed.length);
-  const record = useAxion((s) => s.record);
+  const account = useSession((s) => s.account)!;
+  const chain = useApi<ChainConfig>("/chain", { pub: true });
+  const info = useApi<AccountInfo>("/account", { every: 15_000 });
   const signer = useSigner();
 
-  const [from, setFrom] = useState<"USDC" | "WETH">("USDC");
+  const [from, setFrom] = useState<Sym>("USDC");
   const [amount, setAmount] = useState("");
   const [stage, setStage] = useState<Stage>("form");
-  const [result, setResult] = useState<FeedItem | null>(null);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [result, setResult] = useState<{ tx: string; amountOut?: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const to = from === "USDC" ? "WETH" : "USDC";
+  const to: Sym = from === "USDC" ? "WETH" : "USDC";
+  const balances = { USDC: info.data?.balances?.usdc.amount ?? 0, WETH: info.data?.balances?.weth.amount ?? 0 };
+  const ethUsd = info.data?.ethUsd ?? 0;
   const amt = Number(amount) || 0;
-  const usdIn = from === "USDC" ? amt : amt * ETH_USD;
-  const feeBps = score.feeBps ?? 30;
-  const outUsd = usdIn * (1 - feeBps / 10_000);
-  const out = to === "WETH" ? outUsd / ETH_USD : outUsd;
-  const minOut = out * 0.995;
+  const usdIn = from === "USDC" ? amt : amt * ethUsd;
+  const estOut = to === "WETH" ? (ethUsd ? usdIn / ethUsd : 0) : usdIn;
   const tooMuch = amt > balances[from];
-  const blocked = score.tier === "slashed";
-  const valid = amt > 0 && !tooMuch && !blocked;
+  const ready = !!chain.data?.live && !!info.data?.deployed;
+  const valid = ready && amt > 0 && !tooMuch;
 
-  async function confirm() {
-    setStage("signing");
-    await signer.sign(1600);
-    setStage("submitted");
-    await wait(1400);
-    const now = Date.now();
-    const intent: Intent = {
-      tokenIn: from,
-      tokenOut: to,
-      amountUsd: Math.round(usdIn * 100) / 100,
-      pool: DEFAULT_POOL,
-      recipient: wallet.address,
-      slippageBps: 50,
-      deadline: now + 120_000,
-      nonce: feedLen + 1,
-      rationale: "",
-    };
-    const item = settle(intent, { wallet, agent: null, spentTodayUsd: 0, now, actor: "owner" });
-    record(item, dayKey(now));
-    setResult(item);
-    signer.reset();
-    setStage("done");
+  async function review() {
+    setBusy(true);
+    setError(null);
+    try {
+      const q = await api<Quote>(`/account/quote?tokenIn=${from.toLowerCase()}&amount=${encodeURIComponent(amount)}&slippageBps=${SLIPPAGE_BPS}`);
+      checkQuote(q);
+      setQuote(q);
+      setStage("review");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
 
-  const fmt = (n: number, sym: string) => (sym === "WETH" ? n.toFixed(5) : n.toLocaleString(undefined, { maximumFractionDigits: 2 }));
+  /** The server builds the intent; this browser checks every field it signs. */
+  function checkQuote(q: Quote) {
+    const d = chain.data?.deployment;
+    if (!d) throw new Error("No deployment");
+    const i = intentFromJson(q.intent);
+    if (q.chainId !== chain.data!.chainId) throw new Error("The quote is for another chain");
+    if (i.agentNode !== OWNER_NODE) throw new Error("The intent is not an owner swap");
+    if (!isAddressEqual(i.recipient, account)) throw new Error("The output would not go to your account");
+    const [tin, tout] = from === "USDC" ? [d.usdc, d.weth] : [d.weth, d.usdc];
+    if (!isAddressEqual(i.tokenIn, tin) || !isAddressEqual(i.tokenOut, tout)) throw new Error("The intent swaps other tokens");
+    if (i.amountIn !== parseUnits(amount, DECIMALS[from])) throw new Error("The intent spends another amount");
+    if (i.poolId !== d.poolId) throw new Error("The intent uses another pool");
+    const expected = parseUnits(q.expectedOut, DECIMALS[to]);
+    if (i.minAmountOut < (expected * BigInt(10_000 - SLIPPAGE_BPS)) / 10_000n) throw new Error("minAmountOut is below your slippage");
+  }
+
+  async function confirm() {
+    if (!quote) return;
+    setStage("signing");
+    setError(null);
+    try {
+      const intent = intentFromJson(quote.intent);
+      const out = await signer.run(async () => {
+        const signature = await worker.intent(intent, { chainId: quote.chainId, account });
+        return api<{ tx: string; amountOut?: string }>("/account/swap", { body: { intent: quote.intent, signature } });
+      });
+      setResult(out);
+      setStage("done");
+      info.reload();
+    } catch (e) {
+      setError((e as Error).message);
+      setStage("review");
+    } finally {
+      signer.reset();
+    }
+  }
+
+  const fmt = (n: number, sym: Sym) => (sym === "WETH" ? n.toFixed(5) : n.toLocaleString(undefined, { maximumFractionDigits: 2 }));
+  const idx = { form: 0, review: 1, signing: 2, done: 3 }[stage];
 
   return (
     <div className="mx-auto grid max-w-[1180px] items-start gap-10 lg:grid-cols-[1fr_460px]">
@@ -71,23 +108,20 @@ export default function SwapPage() {
           Trade yourself. <span className="serif">Same rules.</span>
         </h1>
         <p className="mt-5 max-w-[460px] text-[14.5px] leading-relaxed text-white/55">
-          Your account calls <span className="mono text-white/80">PoolManager.unlock</span> and swaps directly, so the hook sees
-          the account itself as the sender. minOut comes from the oracle, never from a quote.
+          Your account swaps on Uniswap v4 directly. minAmountOut comes from the on-chain oracle, never from a pool quote, and
+          you sign the whole intent with SLH-DSA in this browser.
         </p>
         <ol className="mt-10 flex max-w-[460px] flex-col">
-          {(["Enter", "Review", "Sign", "Confirmed"] as const).map((s, i) => {
-            const idx = { form: 0, review: 1, signing: 2, submitted: 2, done: 3 }[stage];
-            return (
-              <li key={s} className="flex items-center gap-4 border-b border-white/[0.06] py-3 text-[13.5px]">
-                <span
-                  className={`mono grid h-6 w-6 place-items-center rounded-full text-[10px] ${i < idx || stage === "done" ? "bg-[var(--blue)]" : i === idx ? "border border-white/70" : "border border-white/15 text-white/35"}`}
-                >
-                  {i < idx || stage === "done" ? <Icon name="check" size={11} /> : i + 1}
-                </span>
-                <span className={i > idx ? "text-white/35" : ""}>{s}</span>
-              </li>
-            );
-          })}
+          {(["Enter", "Review", "Sign", "Confirmed"] as const).map((s, i) => (
+            <li key={s} className="flex items-center gap-4 border-b border-white/[0.06] py-3 text-[13.5px]">
+              <span
+                className={`mono grid h-6 w-6 place-items-center rounded-full text-[10px] ${i < idx || stage === "done" ? "bg-[var(--blue)]" : i === idx ? "border border-white/70" : "border border-white/15 text-white/35"}`}
+              >
+                {i < idx || stage === "done" ? <Icon name="check" size={11} /> : i + 1}
+              </span>
+              <span className={i > idx ? "text-white/35" : ""}>{s}</span>
+            </li>
+          ))}
         </ol>
       </div>
 
@@ -105,7 +139,7 @@ export default function SwapPage() {
                 className="tabular w-full bg-transparent text-[36px] tracking-[-0.03em] outline-none placeholder:text-white/20"
                 placeholder="0"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
+                onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1"))}
                 autoFocus
               />
             </TokenBox>
@@ -122,41 +156,40 @@ export default function SwapPage() {
                 <Icon name="swap" size={15} className="rotate-90" />
               </button>
             </div>
-            <TokenBox label="You receive" sym={to} balance={fmt(balances[to], to)}>
-              <p className="tabular text-[36px] tracking-[-0.03em] text-white/80">{amt ? fmt(out, to) : <span className="text-white/20">0</span>}</p>
+            <TokenBox label="You receive (about)" sym={to} balance={fmt(balances[to], to)}>
+              <p className="tabular text-[36px] tracking-[-0.03em] text-white/80">{amt && estOut ? fmt(estOut, to) : <span className="text-white/20">0</span>}</p>
             </TokenBox>
 
             <dl className="mt-5 grid gap-2.5 text-[12.5px]">
-              <Line k="Route" v="Uniswap v4 · USDC/WETH" />
-              <Line k="Hook fee (ScoreBond)" v={blocked ? "blocked" : `${(feeBps / 100).toFixed(2)}%`} />
-              <Line k="minOut (oracle −0.5%)" v={amt ? `${fmt(minOut, to)} ${to}` : "—"} />
+              <Line k="Route" v="Uniswap v4 · USDC/WETH 0.30%" />
+              <Line k="Oracle price" v={ethUsd ? `ETH ${usd(ethUsd)}` : "—"} />
+              <Line k="Max slippage" v={`${SLIPPAGE_BPS / 100}% below the oracle`} />
             </dl>
 
             <p className="mt-4 min-h-5 text-[12.5px] text-[#ff8aa6]">
-              {tooMuch ? `Not enough ${from}.` : blocked ? "This account's agent was slashed; the hook blocks its swaps." : ""}
+              {error ?? (!ready ? (chain.data?.live ? "Deploy your account first (Overview)." : "No chain connected on the server.") : tooMuch ? `Not enough ${from}.` : "")}
             </p>
-            <button type="button" disabled={!valid} onClick={() => setStage("review")} className="btn btn-primary btn-lg mt-2 w-full">
-              Review swap <Icon name="arrow-right" size={14} />
+            <button type="button" disabled={!valid || busy} onClick={() => void review()} className="btn btn-primary btn-lg mt-2 w-full">
+              {busy ? "Quoting…" : "Review swap"} <Icon name="arrow-right" size={14} />
             </button>
           </div>
         ) : null}
 
-        {stage === "review" ? (
+        {stage === "review" && quote ? (
           <div className="p-5">
             <p className="eyebrow">Review</p>
             <p className="mt-3 text-[26px] tracking-[-0.03em]">
-              {fmt(amt, from)} {from} <span className="text-white/35">→</span> {fmt(out, to)} {to}
+              {fmt(amt, from)} {from} <span className="text-white/35">→</span> {fmt(Number(quote.expectedOut), to)} {to}
             </p>
-            <p className="mt-1 text-[13px] text-white/45">≈ {usd(usdIn)}</p>
+            <p className="mt-1 text-[13px] text-white/45">≈ {usd(usdIn)} at the oracle price</p>
             <ul className="mt-6">
               {[
                 ["Signer", "Owner · SLH-DSA-SHA2-128s"],
-                ["recipient == account", short(wallet.address, 8, 6)],
-                ["minOut from oracle", `${fmt(minOut, to)} ${to}`],
-                ["Deadline", "2 minutes"],
-                ["Nonce", String(feedLen + 1)],
-                ["Hook check", "sender is a registered Axion account"],
-                ["Gas", "paid by relayer"],
+                ["recipient == account", short(account, 8, 6)],
+                ["minAmountOut (oracle)", `${fmt(Number(quote.minOut), to)} ${to}`],
+                ["Deadline", "5 minutes"],
+                ["Nonce", quote.intent.nonce],
+                ["Gas", "paid by the relayer"],
               ].map(([k, v]) => (
                 <li key={k} className="flex items-center justify-between gap-4 border-b border-white/[0.05] py-2.5 text-[13px]">
                   <span className="flex items-center gap-2.5">
@@ -166,6 +199,11 @@ export default function SwapPage() {
                 </li>
               ))}
             </ul>
+            {error ? (
+              <p className="mt-4 text-[12.5px] text-[#ff8aa6]" role="alert">
+                {error}
+              </p>
+            ) : null}
             <div className="mt-6 flex gap-[3px]">
               <button type="button" onClick={() => void confirm()} className="btn btn-primary btn-lg flex-1">
                 Sign with SLH-DSA <Icon name="key" size={14} />
@@ -177,18 +215,14 @@ export default function SwapPage() {
           </div>
         ) : null}
 
-        {stage === "signing" || stage === "submitted" ? (
+        {stage === "signing" ? (
           <div className="grid gap-8 p-6">
             <div className="grid place-items-center pt-4">
-              <GlowRing size={180} dim={stage === "signing"}>
-                <p className="shimmer text-[14px]">{stage === "signing" ? "Signing…" : "Submitting…"}</p>
+              <GlowRing size={180} dim>
+                <p className="shimmer text-[14px]">Signing and sending…</p>
               </GlowRing>
             </div>
-            {stage === "signing" ? (
-              <HexStream progress={signer.progress ?? 0} seed={signer.seed} />
-            ) : (
-              <p className="text-center text-[13px] text-white/55">Relayer submitted · waiting for a Sepolia block</p>
-            )}
+            <HexStream progress={signer.progress ?? 0} seed={signer.seed} />
           </div>
         ) : null}
 
@@ -202,7 +236,9 @@ export default function SwapPage() {
                 </div>
               </GlowRing>
             </div>
-            <p className="text-[15px]">{result.summary}</p>
+            <p className="text-[15px]">
+              {fmt(amt, from)} {from} → {result.amountOut ? fmt(Number(formatUnits(BigInt(result.amountOut), DECIMALS[to])), to) : "?"} {to}
+            </p>
             <div className="flex items-center justify-center gap-3 text-[12px] text-white/50">
               <span className="mono">{short(result.tx, 10, 8)}</span>
               <CopyButton value={result.tx} label="Copy tx" />
@@ -217,6 +253,7 @@ export default function SwapPage() {
                 onClick={() => {
                   setAmount("");
                   setResult(null);
+                  setQuote(null);
                   setStage("form");
                 }}
               >

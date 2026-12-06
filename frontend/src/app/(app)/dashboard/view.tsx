@@ -4,47 +4,95 @@ import Link from "next/link";
 import { useState } from "react";
 import { FeedDetail, FeedRow } from "@/components/app/feed";
 import { Orbit } from "@/components/fx/orbit";
-import { CopyButton, Meter, Switch } from "@/components/ui/bits";
+import { CopyButton, Meter } from "@/components/ui/bits";
 import { Icon } from "@/components/ui/icon";
-import { runAgentOnce } from "@/lib/engine";
-import { useNow } from "@/lib/hooks";
+import { api } from "@/lib/api";
+import { useApi, useMergedDecisions } from "@/lib/hooks";
 import { short } from "@/lib/pq";
-import { dayKey, ETH_USD, usd, useAxion, type FeedItem } from "@/lib/store";
+import { usd, useAxion } from "@/lib/store";
+import type { AccountInfo, Agent, AgentDetail, ChainConfig, Decision } from "@/lib/types";
 
 export default function Dashboard() {
   const wallet = useAxion((s) => s.wallet)!;
-  const agent = useAxion((s) => s.agent);
-  const feed = useAxion((s) => s.feed);
-  const balances = useAxion((s) => s.balances);
-  const spent = useAxion((s) => s.spent);
-  const score = useAxion((s) => s.score);
-  const setAgentStatus = useAxion((s) => s.setAgentStatus);
-  const now = useNow();
-  const [selected, setSelected] = useState<FeedItem | null>(null);
+  const setWallet = useAxion((s) => s.setWallet);
+  const chain = useApi<ChainConfig>("/chain", { pub: true });
+  const info = useApi<AccountInfo>("/account", { every: 10_000 });
+  const list = useApi<Agent[]>("/agents", { every: 10_000 });
+  const agents = list.data ?? [];
+  const main = agents.find((a) => a.status === "active") ?? agents.find((a) => a.status !== "revoked") ?? null;
+  const detail = useApi<AgentDetail>(main ? `/agents/${main.id}` : null, { every: 10_000 });
+  const feed = useMergedDecisions(agents);
+  const [selected, setSelected] = useState<Decision | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const total = balances.USDC + balances.WETH * ETH_USD;
-  const spentToday = now && spent.day === dayKey(now) ? spent.usd : 0;
+  const a = info.data;
+  const ethUsd = a?.ethUsd ?? detail.data?.markPrice ?? null;
+  const usdc = a?.balances?.usdc.amount ?? 0;
+  const weth = a?.balances?.weth.amount ?? 0;
+  const onChain = !!a?.live && a.deployed;
+  const total = onChain ? usdc + weth * (ethUsd ?? 0) : (detail.data?.stats.equityUsd ?? 0);
+  const active = main?.status === "active";
   const executed = feed.filter((f) => f.verdict === "executed").length;
-  const rejected = feed.length - executed;
-  const active = agent?.status === "active";
+  const rejected = feed.filter((f) => f.verdict === "rejected").length;
+  const spent = main ? Number(main.state.ledger.spentToday) / 1e6 : 0;
+
+  async function run(label: string, work: () => Promise<unknown>) {
+    setBusy(label);
+    setError(null);
+    try {
+      await work();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+      info.reload();
+    }
+  }
+
+  const deploy = () =>
+    run("Deploying…", async () => {
+      const r = await api<{ tx: string; ensName: string }>("/account/deploy", { body: { label: wallet.label } });
+      setWallet({ ...wallet, ens: r.ensName, deployTx: r.tx });
+    });
 
   return (
     <div className="mx-auto max-w-[1320px]">
       <section className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
-        {/* portfolio */}
         <div className="rise flex flex-col justify-between gap-10 pt-4">
           <div>
-            <p className="eyebrow">Portfolio · Sepolia</p>
+            <p className="eyebrow">{onChain ? "Portfolio · on-chain" : "Portfolio · paper"}</p>
             <p className="display tabular mt-4 text-[clamp(52px,6.6vw,104px)]">
               {usd(total, 2).replace(/\.(\d+)$/, "")}
               <span className="text-white/35">.{usd(total).split(".")[1]}</span>
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-white/55">
-              <span className="mono tabular">{balances.USDC.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC</span>
-              <span className="mono tabular">{balances.WETH.toFixed(4)} WETH</span>
+              {onChain ? (
+                <>
+                  <span className="mono tabular">{usdc.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC</span>
+                  <span className="mono tabular">{weth.toFixed(4)} WETH</span>
+                </>
+              ) : (
+                <span>{main ? `${main.name}'s paper equity` : "No agent yet"}</span>
+              )}
               <span className="mono">{short(wallet.address, 8, 6)}</span>
               <CopyButton value={wallet.address} label="Copy address" />
             </div>
+            {a?.live && !a.deployed ? (
+              <div className="panel mt-6 flex flex-wrap items-center justify-between gap-4 p-4">
+                <p className="text-[13.5px] text-white/70">
+                  The chain is connected and your account isn&apos;t deployed yet.
+                </p>
+                <button type="button" className="btn btn-primary" disabled={!!busy} onClick={() => void deploy()}>
+                  {busy ?? `Deploy ${wallet.label}.${chain.data?.deployment?.rootName ?? "axion.eth"}`} <Icon name="arrow-right" size={14} />
+                </button>
+              </div>
+            ) : null}
+            {error ? (
+              <p className="mt-3 text-[13px] text-[#ff8aa6]" role="alert">
+                {error}
+              </p>
+            ) : null}
           </div>
 
           <div className="flex flex-col gap-5">
@@ -65,31 +113,35 @@ export default function Dashboard() {
                 Swap <Icon name="swap" size={15} />
               </Link>
               <Link href="/agent" className="btn btn-dark btn-lg w-[170px]">
-                {agent ? "Agent mandate" : "Spawn agent"} <Icon name="chip" size={15} className="text-white/50" />
+                {main ? "Agent" : "Create agent"} <Icon name="chip" size={15} className="text-white/50" />
               </Link>
-              <Link href="/verify" className="btn btn-dark btn-lg w-[170px]">
-                Verifier <Icon name="eye" size={15} className="text-white/50" />
-              </Link>
+              {chain.data?.faucet && onChain ? (
+                <button type="button" className="btn btn-dark btn-lg w-[170px]" disabled={!!busy} onClick={() => void run("Minting…", () => api("/account/faucet", { method: "POST" }))}>
+                  {busy === "Minting…" ? busy : "Test tokens"} <Icon name="download" size={15} className="text-white/50" />
+                </button>
+              ) : (
+                <Link href="/verify" className="btn btn-dark btn-lg w-[170px]">
+                  Verifier <Icon name="eye" size={15} className="text-white/50" />
+                </Link>
+              )}
             </div>
           </div>
         </div>
 
-        {/* agent core */}
         <div className="panel rise overflow-hidden" style={{ animationDelay: "90ms" }}>
           <div className="panel-head">
             <div className="min-w-0">
               <p className="eyebrow">Agent</p>
-              <p className="mono mt-1 truncate text-[13px]">{agent ? agent.ens : `trader.${wallet.label}.axion.eth`}</p>
+              <p className="mono mt-1 truncate text-[13px]">
+                {main ? (main.mode === "live" ? `${main.ensLabel}.${a?.ensName ?? wallet.ens}` : `${main.name} · paper`) : "none yet"}
+              </p>
             </div>
-            {agent && agent.status !== "revoked" ? (
-              <div className="flex items-center gap-3">
-                <span className={`chip ${active ? "chip-ok" : "chip-warn"}`}>
-                  <span className={`dot ${active ? "dot-pulse" : ""}`} /> {agent.status}
-                </span>
-                <Switch label="Agent active" checked={active} onChange={(v) => setAgentStatus(v ? "active" : "paused")} />
-              </div>
+            {main ? (
+              <span className={`chip ${active ? "chip-ok" : "chip-warn"}`}>
+                <span className={`dot ${active ? "dot-pulse" : ""}`} /> {main.status}
+              </span>
             ) : (
-              <span className="chip">{agent ? "revoked" : "off"}</span>
+              <span className="chip">off</span>
             )}
           </div>
           <div className="grid items-center gap-2 p-4 sm:grid-cols-[1fr_200px]">
@@ -98,7 +150,7 @@ export default function Dashboard() {
                 coreSize="42%"
                 dim={!active}
                 core={
-                  agent ? (
+                  main ? (
                     <div>
                       <p className="serif text-[34px] leading-none">{executed}</p>
                       <p className="eyebrow mt-1.5 !text-[8.5px]">executed</p>
@@ -120,44 +172,47 @@ export default function Dashboard() {
               />
             </div>
             <div className="flex flex-col gap-5 px-2 pb-2">
-              {agent ? (
+              {main ? (
                 <>
                   <div>
                     <div className="flex items-baseline justify-between">
                       <p className="eyebrow">Spent today</p>
                       <p className="mono tabular text-[12px] text-white/70">
-                        {usd(spentToday)} / ${agent.mandate.dailyCapUsd}
+                        {usd(spent)} / ${main.config.dailyCapUsd}
                       </p>
                     </div>
                     <div className="mt-2.5">
-                      <Meter value={spentToday} max={agent.mandate.dailyCapUsd} />
+                      <Meter value={spent} max={main.config.dailyCapUsd} />
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    <span className="chip">{agent.mandate.tokens.join(" ⇄ ")}</span>
-                    <span className="chip">{agent.mandate.maxSlippageBps / 100}% max slip</span>
-                    <span className="chip">{agent.mandate.expiryDays}d expiry</span>
+                    <span className="chip">USDC ⇄ WETH</span>
+                    <span className="chip">{main.config.maxSlippageBps / 100}% max slip</span>
+                    <span className="chip">{main.plan ? main.plan.strategy.replace(/_/g, " ") : "no plan"}</span>
                   </div>
-                  <div>
-                    <p className="eyebrow">Uniswap fee (from ScoreBond)</p>
-                    <p className="mt-1.5 text-[14px]">
-                      {score.tier === "slashed" ? "Blocked · slashed" : score.tier === "unscored" ? "Unscored" : `Tier ${score.tier}`}
-                      <span className="mono ml-2 text-white/50">{score.feeBps === null ? "—" : `${(score.feeBps / 100).toFixed(2)}%`}</span>
-                    </p>
-                  </div>
-                  {agent.status !== "revoked" ? (
-                    <button type="button" className="btn btn-dark" onClick={() => runAgentOnce()}>
-                      Run one intent now <Icon name="bolt" size={13} className="text-white/50" />
-                    </button>
+                  {detail.data ? (
+                    <div>
+                      <p className="eyebrow">Equity</p>
+                      <p className="mt-1.5 text-[14px]">
+                        {usd(detail.data.stats.equityUsd)}
+                        <span className={`mono ml-2 ${detail.data.stats.realizedPnlUsd >= 0 ? "text-[var(--cyan)]" : "text-[#ff8aa6]"}`}>
+                          {detail.data.stats.realizedPnlUsd >= 0 ? "+" : ""}
+                          {usd(detail.data.stats.realizedPnlUsd)}
+                        </span>
+                      </p>
+                    </div>
                   ) : null}
+                  <Link href="/agent" className="btn btn-dark">
+                    Open agent <Icon name="arrow-right" size={13} className="text-white/50" />
+                  </Link>
                 </>
               ) : (
                 <>
                   <p className="text-[13.5px] leading-relaxed text-white/60">
-                    Give an agent a key and a mandate. It trades USDC/WETH under limits stored in its ENS name.
+                    Give an agent a mandate. It trades USDC/WETH under limits stored in its ENS name.
                   </p>
                   <Link href="/agent" className="btn btn-primary">
-                    Spawn agent <Icon name="arrow-right" size={14} />
+                    Create agent <Icon name="arrow-right" size={14} />
                   </Link>
                 </>
               )}
@@ -170,10 +225,10 @@ export default function Dashboard() {
         <div className="panel rise overflow-hidden" style={{ animationDelay: "160ms" }}>
           <div className="panel-head">
             <div className="flex items-center gap-3">
-              <p className="text-[14px]">Live feed</p>
+              <p className="text-[14px]">Latest decisions</p>
               {active ? (
                 <span className="chip chip-ok !h-5 !text-[10.5px]">
-                  <span className="dot dot-pulse" /> streaming
+                  <span className="dot dot-pulse" /> running
                 </span>
               ) : null}
             </div>
@@ -184,14 +239,14 @@ export default function Dashboard() {
           {feed.length ? (
             <div>
               {feed.slice(0, 7).map((f) => (
-                <FeedRow key={f.id} item={f} onSelect={setSelected} />
+                <FeedRow key={`${f.agentId}-${f.id}`} item={f} onSelect={setSelected} agentName={agents.length > 1 ? agents.find((x) => x.id === f.agentId)?.name : undefined} />
               ))}
             </div>
           ) : (
             <div className="grid place-items-center px-6 py-16 text-center">
               <p className="serif text-[26px] text-white/70">Quiet so far.</p>
               <p className="mt-2 max-w-[340px] text-[13px] text-white/45">
-                Spawn an agent or make a swap. Every action lands here as executed or rejected, with the reason.
+                Create an agent and start it. Every plan, trade and refusal lands here with its reason.
               </p>
             </div>
           )}
@@ -201,36 +256,36 @@ export default function Dashboard() {
           <div className="panel rise" style={{ animationDelay: "220ms" }}>
             <div className="panel-head">
               <p className="text-[14px]">Assets</p>
-              <span className="mono text-[11px] text-white/40">ETH {usd(ETH_USD)}</span>
+              <span className="mono text-[11px] text-white/40">{ethUsd ? `ETH ${usd(ethUsd)}` : "—"}</span>
             </div>
-            <ul className="p-2">
-              {[
-                { sym: "USDC", amt: balances.USDC, val: balances.USDC, hue: "#2450ff" },
-                { sym: "WETH", amt: balances.WETH, val: balances.WETH * ETH_USD, hue: "#ff3dbd" },
-              ].map((a) => (
-                <li key={a.sym} className="flex items-center gap-3 rounded-lg px-3 py-3">
-                  <span
-                    className="grid h-9 w-9 place-items-center rounded-full text-[10px] mono"
-                    style={{ background: `radial-gradient(circle at 35% 30%, #fff8, ${a.hue} 45%, #000 110%)`, boxShadow: `0 0 20px ${a.hue}66` }}
-                  >
-                    {a.sym[0]}
-                  </span>
-                  <span className="flex-1">
-                    <span className="block text-[14px]">{a.sym}</span>
-                    <span className="mono tabular block text-[11.5px] text-white/45">
-                      {a.sym === "USDC" ? a.amt.toLocaleString(undefined, { maximumFractionDigits: 2 }) : a.amt.toFixed(4)}
+            {onChain ? (
+              <ul className="p-2">
+                {[
+                  { sym: "USDC", amt: usdc, val: usdc, hue: "#2450ff" },
+                  { sym: "WETH", amt: weth, val: weth * (ethUsd ?? 0), hue: "#ff3dbd" },
+                ].map((x) => (
+                  <li key={x.sym} className="flex items-center gap-3 rounded-lg px-3 py-3">
+                    <span
+                      className="grid h-9 w-9 place-items-center rounded-full text-[10px] mono"
+                      style={{ background: `radial-gradient(circle at 35% 30%, #fff8, ${x.hue} 45%, #000 110%)`, boxShadow: `0 0 20px ${x.hue}66` }}
+                    >
+                      {x.sym[0]}
                     </span>
-                  </span>
-                  <span className="tabular text-[14px]">{usd(a.val)}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="px-5 pb-5">
-              <div className="flex h-1.5 overflow-hidden rounded-full">
-                <span style={{ width: `${(balances.USDC / total) * 100}%`, background: "#2450ff" }} />
-                <span className="flex-1" style={{ background: "#ff3dbd" }} />
-              </div>
-            </div>
+                    <span className="flex-1">
+                      <span className="block text-[14px]">{x.sym}</span>
+                      <span className="mono tabular block text-[11.5px] text-white/45">
+                        {x.sym === "USDC" ? x.amt.toLocaleString(undefined, { maximumFractionDigits: 2 }) : x.amt.toFixed(4)}
+                      </span>
+                    </span>
+                    <span className="tabular text-[14px]">{usd(x.val)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="px-5 py-6 text-[13px] text-white/45">
+                {a?.live ? "Deploy the account to hold tokens." : "No chain connected: balances appear once the server has one."}
+              </p>
+            )}
           </div>
 
           <div className="panel rise p-5" style={{ animationDelay: "280ms" }}>
@@ -238,7 +293,7 @@ export default function Dashboard() {
             <ul className="mt-4 grid gap-2.5 text-[12.5px]">
               {[
                 ["Funds, agent key, policy, status", "you (SLH-DSA)"],
-                ["axion.lastAction", "agent"],
+                ["axion.lastAction, self-pause", "agent"],
                 ["axion.score", "ScoreBond only"],
                 ["Upgrade / admin", "nobody"],
               ].map(([what, who]) => (

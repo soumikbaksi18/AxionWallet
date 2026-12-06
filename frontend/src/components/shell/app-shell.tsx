@@ -8,10 +8,18 @@ import { LightField } from "@/components/fx/light-field";
 import { GlowRing } from "@/components/fx/orbit";
 import { PasswordField } from "@/components/ui/bits";
 import { Icon, type IconName } from "@/components/ui/icon";
-import { useAgentEngine } from "@/lib/engine";
-import { useHydrated } from "@/lib/hooks";
+import { useApi, useHydrated } from "@/lib/hooks";
 import { openPhrase, short } from "@/lib/pq";
+import { lock, unlock, useSession } from "@/lib/session";
 import { useAxion } from "@/lib/store";
+import type { ChainConfig } from "@/lib/types";
+
+export function networkName(chainId: number | undefined): string {
+  if (chainId === 31337) return "Local chain";
+  if (chainId === 11155111) return "Sepolia";
+  if (chainId === 84532) return "Base Sepolia";
+  return chainId ? `Chain ${chainId}` : "…";
+}
 
 const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: "/dashboard", label: "Overview", icon: "grid" },
@@ -26,15 +34,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const hydrated = useHydrated();
   const wallet = useAxion((s) => s.wallet);
-  const unlocked = useAxion((s) => s.unlocked);
-  const agent = useAxion((s) => s.agent);
-  const lock = useAxion((s) => s.lock);
+  const unlocked = useSession((s) => s.status === "ready");
+  const chain = useApi<ChainConfig>("/chain", { pub: true, every: 60_000 });
 
   useEffect(() => {
     if (hydrated && !wallet) router.replace("/create");
   }, [hydrated, wallet, router]);
-
-  useAgentEngine(Boolean(unlocked && agent && agent.status !== "revoked"));
 
   if (!hydrated || !wallet) {
     return (
@@ -76,8 +81,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Link>
               </nav>
               <div className="flex items-center gap-2">
-                <span className="chip hidden sm:inline-flex">
-                  <span className="dot text-[var(--cyan)]" /> Sepolia
+                <span className="chip hidden sm:inline-flex" title={chain.error ?? undefined}>
+                  <span className={`dot ${chain.data?.live ? "text-[var(--cyan)]" : "text-[#ffb07a]"}`} />
+                  {chain.error ? "Server offline" : chain.data?.live ? networkName(chain.data.chainId) : "Paper only"}
                 </span>
                 <span className="chip chip-blue mono hidden !text-[11px] sm:inline-flex" title={wallet.address}>
                   {wallet.ens}
@@ -92,7 +98,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className="mono">
                 {short(wallet.address, 8, 6)} · SLH-DSA-SHA2-128s · no ECDSA owner
               </span>
-              <span>Demo mode · signatures and chain calls are simulated · Sepolia only</span>
+              <span>
+                {chain.data?.live
+                  ? `${networkName(chain.data.chainId)} · signed in this browser · relayer pays gas only`
+                  : "No chain connected: agents trade on paper"}
+              </span>
             </footer>
           </div>
         </div>
@@ -103,7 +113,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function UnlockScreen() {
   const wallet = useAxion((s) => s.wallet)!;
-  const unlock = useAxion((s) => s.unlock);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -112,12 +121,19 @@ function UnlockScreen() {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    let phrase: string;
     try {
-      await openPhrase(wallet.vault, password);
-      setPassword("");
-      unlock();
+      phrase = await openPhrase(wallet.vault, password);
     } catch {
       setError("Wrong password. The vault stayed sealed.");
+      setBusy(false);
+      return;
+    }
+    try {
+      setPassword("");
+      await unlock(phrase, wallet.address as `0x${string}`);
+    } catch (err) {
+      setError(`Unlocked, but sign-in failed: ${(err as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -135,7 +151,9 @@ function UnlockScreen() {
         </GlowRing>
         <p className="eyebrow mt-10">Locked</p>
         <h1 className="mt-3 text-[28px] tracking-[-0.03em]">{wallet.ens}</h1>
-        <p className="mt-2 text-[13px] text-white/45">Your password decrypts the vault in this browser.</p>
+        <p className="mt-2 text-[13px] text-white/45">
+          Your password decrypts the vault here; the key is derived in memory and signs you in.
+        </p>
         <div className="mt-7 w-full">
           <PasswordField value={password} onChange={setPassword} placeholder="Password" autoComplete="current-password" autoFocus />
         </div>
@@ -143,7 +161,7 @@ function UnlockScreen() {
           {error}
         </p>
         <button type="submit" disabled={busy || !password} className="btn btn-primary btn-lg mt-2 w-full">
-          {busy ? "Decrypting…" : "Unlock"} <Icon name="arrow-right" size={14} />
+          {busy ? "Deriving key and signing in…" : "Unlock"} <Icon name="arrow-right" size={14} />
         </button>
         <Link href="/create" className="mt-5 text-[12.5px] text-white/40 hover:text-white">
           Use a different wallet

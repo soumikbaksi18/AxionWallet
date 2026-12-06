@@ -15,7 +15,7 @@ I ship the work as five commits. Each one builds and passes its tests on its own
 | 1 | Shared protocol (`shared/`) | Intent and mandate encoding, policy rules, ENS record keys, SLH-DSA signing, PQ sign-in | Done |
 | 2 | Contracts (`contracts/`, Foundry) | Phases 1–3: verifier, AxionAccount, AxionFactory, ENS resolver permissions | Done (local); Sepolia deploy pending |
 | 3 | Agent brain (`backend/`) | Phase 4: market data, strategies, backtests, LLM planner, risk gate, paper trading, PQ sign-in, LLM keys | Done (paper mode) |
-| 4 | Live path + frontend wiring | Phases 2, 4, 5: PQ sign-in, relayer, indexer, real keys and feed in the UI | |
+| 4 | Live path + frontend wiring | Phases 2, 4, 5: PQ sign-in, relayer, indexer, real keys and feed in the UI | Done (local chain); Sepolia pending |
 | 5 | ScoreBond + AxionAgentHook | Phase 6, red-team demo, README, threat model, FEEDBACK.md | |
 
 ## Protocol (fixed in `shared/`)
@@ -49,10 +49,10 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 ## Phase 2 — PQ wallet + one swap (minimum demo)
 
 - [x] SLH-DSA keygen, sign, verify in `shared/` with `@noble/post-quantum` (pure JS, runs in browser and server). No Rust/WASM needed.
-- [ ] Use it in the browser in place of the current stand-in public key and address.
+- [x] Use it in the browser in place of the current stand-in public key and address. The key lives in a Web Worker; the page only gets signatures.
 - [x] Wallet creation: 24-word mnemonic → HKDF → 48 bytes of SLH-DSA seed material (same bytes in WebCrypto and `shared/`).
-- [ ] Encrypt the key with a password (PBKDF2 + AES-GCM) and store it in IndexedDB.
-- [ ] Import from mnemonic: same words → same key → same address.
+- [x] Encrypt the phrase with a password (PBKDF2 600k + AES-GCM) in this browser's storage. The key exists only in memory while unlocked.
+- [x] Import from mnemonic: same words → same key → same address (an already deployed account opens directly).
 - [x] Factory deploys the account at a CREATE2 address derived from the PQ public key. No ECDSA owner, admin or upgrade key.
 - [x] `execute(intent, sig)` called by a relayer EOA that only pays gas.
 - [x] Policy rejections emit a `Rejected` event instead of reverting, so they stay on-chain. Bad signatures and wrong nonces revert, so forging them costs the account nothing.
@@ -61,8 +61,8 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 
 ## Phase 3 — ENS as the permission system
 
-- [ ] Register `axion.eth` (or a Sepolia test name) and issue `<user>.axion.eth` to each wallet, owned by the PQ account.
-- [ ] Agent toggle spawns `trader.<user>.axion.eth` with records:
+- [ ] Register `axion.eth` (or a Sepolia test name) and issue `<user>.axion.eth` to each wallet, owned by the PQ account. (Done on the local chain: the factory claims the name on deploy.)
+- [x] Going live creates `trader.<user>.axion.eth` (or `trader-2`, …) in one owner-signed batch, with records:
   - `axion.pqkey` — agent's SLH-DSA public key
   - `axion.policy` — ABI-encoded mandate
   - `axion.status` — active / paused / revoked (anything else reads as paused)
@@ -77,9 +77,9 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 
 ## Phase 4 — Agent
 
-- [ ] Agent key is server-held and SLH-DSA. I register it in ENS with my PQ key; rotating or revoking it is one ENS edit. On-chain policy caps what a stolen key can do.
-- [ ] LLM outputs a structured intent (JSON), never raw calldata.
-- [ ] Default mandate on toggle: $50/day cap, $250 allocation, USDC/WETH only, one whitelisted pool, 1% max slippage, 7-day expiry, 6 actions/hour.
+- [x] Agent key is server-held and SLH-DSA (sealed with AES-GCM, bound to its account and agent). I register it in ENS with my PQ key; revoking it is one ENS edit. On-chain policy caps what a stolen key can do.
+- [x] LLM outputs a structured plan (JSON), never raw calldata; intents are built from it by code.
+- [x] Default mandate: $50/day cap, $250 allocation, USDC/WETH only, one whitelisted pool, 1% max slippage, 7-day expiry, 6 actions/hour.
 - [x] Contract enforces: caps, token and pool whitelist, `recipient == account`, minOut (from an oracle, not the agent's quote), deadline, nonce, rate limit.
 - [ ] `Rejected` reason codes mapped to MITRE ATLAS techniques (e.g. "Blocked: LLM Prompt Injection").
 - [x] `rationaleHash` in every intent and event, so the feed proves what the agent said.
@@ -90,12 +90,12 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 - [x] Six plain-math strategies: EMA cross, MACD, Supertrend, RSI, Bollinger reversion, Donchian breakout with an ADX filter.
 - [x] AI planner picks one strategy and its parameters from the regime. Output is strict Zod, clamped to the mandate, with one repair round. A rule-based plan takes over when the model fails, is out of quota, or its plan backtests a drawdown over 35%.
 - [x] Backtest against buy-and-hold, with fees (500 bars: ~21 days on 1h, ~83 days on 4h). The owner sees it before turning the agent on.
-- [ ] Paper mode first, then live. (Paper done; live answers 409 until the relayer lands.)
+- [x] Paper mode first, then live: live intents are signed with the agent key, minOut from the on-chain oracle for the exact amount, ledger and nonce read from the account.
 - [x] Volatility-scaled size, ATR stop-loss and take-profit watched every ~5 s.
 - [x] AI supervisor every 15 min while holding (hourly on the shared demo model): KEEP or CLOSE. Any failure means KEEP.
 - [x] News sentiment as an impact score. Headlines go to the LLM as untrusted data (this is also the red-team injection path).
-- [ ] Risk gate before signing, kill switch, circuit breakers. On a trip the agent stops signing and sets `axion.lastAction` to self-paused. (Gate, kill switch and breakers done in paper mode; the ENS record comes with the live path.)
-- [ ] Each action is sent once: saved before sending, uncertain results polled, one action in flight per account.
+- [x] Risk gate before signing, kill switch, circuit breakers. On a live trip the agent signs `report(pause=true)`: `axion.lastAction` and `axion.status = paused` in ENS. The indexer syncs any status change made on-chain.
+- [x] Each action is sent once: simulated, saved in `chain_txs` before sending, followed to its receipt, recovered after a restart; one relayer send at a time, one agent step at a time.
 
 **LLM keys (bring your own)**
 - [x] Providers: DeepSeek, Sarvam, Anthropic, OpenAI, or any OpenAI-compatible URL (https, public hosts only).
@@ -109,14 +109,22 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 - `GET /llm/providers`, `GET|POST /llm/keys`, `DELETE /llm/keys/:id`, `POST /llm/keys/:id/test`.
 - `POST /agents`, `GET /agents`, `GET|DELETE /agents/:id`, `POST /agents/:id/{plan,backtest,start,pause,resume,kill}`, `PATCH /agents/:id/mandate`, `GET /agents/:id/{decisions,positions}`, `GET /agents/:id/events` (SSE; read with fetch streaming, since it needs the Authorization header).
 
+**Live path (C4).** Live when a deployment file, `RPC_URL` and `RELAYER_PRIVATE_KEY` are set; otherwise paper only.
+- Public: `GET /chain` (chain, factory, deployment), `GET /chain/names/:label`.
+- `GET /account`, `POST /account/deploy {label}`, `POST /account/faucet` (test networks), `POST /account/owner-calls`, `GET /account/quote`, `POST /account/swap`, `GET /account/{activity,transactions}`.
+- `POST /agents/:id/live/prepare` → setup batch + digest; `POST /agents/:id/live/activate {nonce, deadline, signature}`.
+- `POST /agents/:id/live/records/prepare {status?, config?}` and `POST /agents/:id/live/records {change, nonce, deadline, signature}`: pause, resume, kill, mandate. Plain pause/resume/kill/mandate answer 409 for a live agent.
+- Test networks: FeedOracle pushed from the market price by the relayer; the test pool is re-pegged to the oracle before each trade. Local stack: `anvil` + `contracts/script/DeployLocal.s.sol` → `contracts/deployments/31337.json`.
+- Live e2e: `LIVE_RPC_URL=http://127.0.0.1:8545 npm run test:e2e` (deploy, faucet, signed ENS setup, on-chain buy and stop-loss sell, owner pause/resume, agent self-pause synced by the indexer, kill).
+
 ## Phase 5 — Frontend
 
 - [x] Wallet creation flow (keep it under 30 seconds).
-- [ ] Sign in to the backend with an SLH-DSA challenge.
-- [ ] Settings: add, test and remove LLM keys.
-- [ ] Agent setup: pick a model, see the backtest, start in paper mode, switch to live.
-- [ ] Dashboard with a "No ECDSA key exists for this wallet" badge, agent toggle and risk settings.
-- [ ] Live feed: every agent action shown as executed or rejected, with the reason.
+- [x] Sign in to the backend with an SLH-DSA challenge (the browser checks domain, key and account before signing).
+- [x] Settings: add, test and remove LLM keys.
+- [x] Agent setup: pick a model, see the backtest, start in paper mode, switch to live. Every batch is decoded and checked in the browser before signing.
+- [x] Dashboard with a "No ECDSA key exists for this wallet" badge, on-chain balances, agent status and risk settings.
+- [x] Live feed: every agent decision shown as executed, rejected or info, with the reason, checks, intent and tx (SSE).
 - [ ] Public verifier page: enter any agent name → PQ key, owner, limits, status and final score, read straight from ENS. This is my ENS live demo link.
 
 **Checkpoint:** the full flow works end to end from the browser on Sepolia.

@@ -1,31 +1,57 @@
-import { Global, Injectable, Module } from '@nestjs/common';
+import { existsSync, readFileSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
+import { Global, Injectable, Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { predictAccountAddress } from '@axion/shared';
+import {
+  type Deployment,
+  parseDeployment,
+  predictAccountAddress,
+} from '@axion/shared';
 import type { Address, Hex } from 'viem';
+import { DEMO_MODEL, demoModelFromEnv, llmEnv } from '../llm/demo-model.js';
 import type { Chain } from '../risk/risk.js';
 import type { Env } from './env.js';
-import { DEMO_MODEL, demoModelFromEnv, llmEnv } from '../llm/demo-model.js';
 import { loadSecrets, SECRETS } from './secrets.js';
 
-/** Chain addresses the backend works with, from the environment. */
+/** Where contracts/script writes deployments, relative to this package. */
+const DEPLOYMENTS_DIR = new URL(
+  '../../../contracts/deployments/',
+  import.meta.url,
+).pathname;
+
+/**
+ * Chain addresses the backend works with: from the deployment file when there is one
+ * (DEPLOYMENT_FILE, or contracts/deployments/<CHAIN_ID>.json), else from the environment's
+ * placeholders, which are enough for paper trading.
+ */
 @Injectable()
 export class ChainSettings {
+  private readonly logger = new Logger(ChainSettings.name);
   readonly chainId: number;
   readonly chain: Chain;
-  private readonly factory: Address;
-  private readonly implementation: Address;
+  readonly factory: Address;
+  readonly implementation: Address;
+  readonly deployment: Deployment | null;
 
   constructor(config: ConfigService<Env, true>) {
-    this.chainId = config.get('CHAIN_ID', { infer: true });
-    this.factory = config.get('FACTORY_ADDRESS', { infer: true }) as Address;
-    this.implementation = config.get('ACCOUNT_IMPLEMENTATION', {
-      infer: true,
-    }) as Address;
-    this.chain = {
-      usdc: config.get('USDC_ADDRESS', { infer: true }) as Address,
-      weth: config.get('WETH_ADDRESS', { infer: true }) as Address,
-      poolId: config.get('POOL_ID', { infer: true }) as Hex,
-    };
+    this.deployment = this.load(
+      config.get('DEPLOYMENT_FILE', { infer: true }),
+      config.get('CHAIN_ID', { infer: true }),
+    );
+    const d = this.deployment;
+    this.chainId = d?.chainId ?? config.get('CHAIN_ID', { infer: true });
+    this.factory =
+      d?.factory ?? (config.get('FACTORY_ADDRESS', { infer: true }) as Address);
+    this.implementation =
+      d?.implementation ??
+      (config.get('ACCOUNT_IMPLEMENTATION', { infer: true }) as Address);
+    this.chain = d
+      ? { usdc: d.usdc, weth: d.weth, poolId: d.poolId }
+      : {
+          usdc: config.get('USDC_ADDRESS', { infer: true }) as Address,
+          weth: config.get('WETH_ADDRESS', { infer: true }) as Address,
+          poolId: config.get('POOL_ID', { infer: true }) as Hex,
+        };
   }
 
   /** The account a public key controls: CREATE2 from the factory, the same address on-chain. */
@@ -35,6 +61,21 @@ export class ChainSettings {
       implementation: this.implementation,
       publicKey,
     });
+  }
+
+  private load(file: string | undefined, chainId: number): Deployment | null {
+    const path = file
+      ? isAbsolute(file)
+        ? file
+        : resolve(file)
+      : `${DEPLOYMENTS_DIR}${chainId}.json`;
+    if (!existsSync(path)) {
+      if (file) throw new Error(`DEPLOYMENT_FILE ${path} does not exist`);
+      return null;
+    }
+    const deployment = parseDeployment(JSON.parse(readFileSync(path, 'utf8')));
+    this.logger.log(`Deployment for chain ${deployment.chainId} from ${path}`);
+    return deployment;
   }
 }
 

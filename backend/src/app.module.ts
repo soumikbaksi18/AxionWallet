@@ -12,6 +12,7 @@ import { drizzle } from 'drizzle-orm/libsql';
 import { migrate } from 'drizzle-orm/libsql/migrator';
 import { AgentsModule } from './agents/agents.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { ChainModule } from './chain/chain.module.js';
 import { validateEnv } from './config/env.js';
 import type { Env } from './config/env.js';
 import { type Secrets, SECRETS } from './config/secrets.js';
@@ -87,6 +88,7 @@ const MIGRATIONS = new URL('../drizzle', import.meta.url).pathname;
     ScheduleModule.forRoot(),
     AuthModule,
     LlmModule,
+    ChainModule,
     AgentsModule,
   ],
   controllers: [HealthController],
