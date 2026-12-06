@@ -13,6 +13,7 @@ const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: "#policy", label: "Agents", icon: "chip" },
   { href: "/verify", label: "Verifier", icon: "eye" },
   { href: "/extension", label: "Extension", icon: "puzzle" },
+  { href: "/docs", label: "Docs", icon: "file" },
   { href: "#stack", label: "Stack", icon: "grid" },
 ];
 
@@ -49,7 +50,7 @@ export default function Landing() {
             />
 
             <div className="relative flex min-h-[min(90dvh,860px)] flex-col p-5 md:p-8">
-              <header className="flex items-center justify-between gap-6">
+              <header className="flex items-center justify-between gap-3 md:gap-6">
                 <Link href="/" aria-label="Axion home">
                   <AxionLogo />
                 </Link>
@@ -65,9 +66,12 @@ export default function Landing() {
                     <Icon name="arrow-up-right" size={14} className="nav-icon" />
                   </Link>
                 </nav>
-                <Link href="/dashboard" className="btn btn-primary lg:hidden">
-                  Launch app <Icon name="arrow-up-right" size={14} />
-                </Link>
+                <nav className="flex items-center gap-2 lg:hidden" aria-label="Primary">
+                  <Link href="/docs" className="btn btn-dark min-h-11">Docs</Link>
+                  <Link href="/dashboard" className="btn btn-primary min-h-11">
+                    Launch app <Icon name="arrow-up-right" size={14} />
+                  </Link>
+                </nav>
               </header>
 
               <div className="mt-[9vh] max-w-[720px]">
@@ -276,7 +280,7 @@ export default function Landing() {
       <footer className="mx-auto flex max-w-[1380px] flex-col gap-4 border-t border-white/[0.06] px-5 py-8 text-[12px] text-white/40 md:flex-row md:items-center md:justify-between md:px-12">
         <AxionLogo size={18} />
         <span>Built for ETHGlobal Agentic Markets · Sepolia testnet only</span>
-        <span>Demo mode simulates SLH-DSA signing until the WASM module ships.</span>
+        <Link href="/docs" className="underline underline-offset-4 hover:text-white">Documentation</Link>
       </footer>
     </div>
   );

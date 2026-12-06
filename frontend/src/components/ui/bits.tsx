@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "./icon";
 
 export function Marquee({ items }: { items: ReactNode[] }) {
@@ -18,21 +18,40 @@ export function Marquee({ items }: { items: ReactNode[] }) {
   );
 }
 
-export function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
-  const [done, setDone] = useState(false);
+export function CopyButton({
+  value,
+  label = "Copy",
+  className = "",
+}: {
+  value: string;
+  label?: string;
+  className?: string;
+}) {
+  const [status, setStatus] = useState<"idle" | "copied" | "unavailable">("idle");
+
+  useEffect(() => {
+    if (status === "idle") return;
+    const timer = setTimeout(() => setStatus("idle"), status === "copied" ? 1400 : 3000);
+    return () => clearTimeout(timer);
+  }, [status]);
+
   return (
     <button
       type="button"
-      className="inline-flex items-center gap-1.5 text-[11.5px] text-white/50 transition hover:text-white"
-      onClick={() => {
-        void navigator.clipboard.writeText(value).then(() => {
-          setDone(true);
-          setTimeout(() => setDone(false), 1400);
-        });
+      className={`inline-flex items-center gap-1.5 text-[11.5px] text-white/50 transition hover:text-white ${className}`}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setStatus("copied");
+        } catch {
+          setStatus("unavailable");
+        }
       }}
     >
-      <Icon name={done ? "check" : "copy"} size={13} />
-      {done ? "Copied" : label}
+      <Icon name={status === "copied" ? "check" : "copy"} size={13} />
+      <span aria-live="polite">
+        {status === "copied" ? "Copied" : status === "unavailable" ? "Copy unavailable" : label}
+      </span>
     </button>
   );
 }

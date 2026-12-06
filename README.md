@@ -6,7 +6,7 @@ Axion Wallet is a smart-contract wallet on Ethereum that you control with a post
 
 > Rename, pause or restrict your agent by editing its name. Break the curve? There's no curve to break.
 
-Built for ETHGlobal Agentic Markets.
+Built for ETHGlobal Agentic Markets. [Read the web documentation](https://axion-wallet.vercel.app/docs).
 
 ## Contents
 
