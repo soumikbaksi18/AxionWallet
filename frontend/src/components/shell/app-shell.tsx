@@ -67,12 +67,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {NAV.map((n) => (
                   <Link key={n.href} href={n.href} aria-current={pathname === n.href ? "page" : undefined}>
                     {n.label}
-                    <Icon name={n.icon} size={12} className="opacity-50" />
+                    <Icon name={n.icon} size={13} className="nav-icon" />
                   </Link>
                 ))}
                 <Link href="/verify">
                   Verifier
-                  <Icon name="arrow-up-right" size={12} className="opacity-50" />
+                  <Icon name="arrow-up-right" size={13} className="nav-icon" />
                 </Link>
               </nav>
               <div className="flex items-center gap-2">

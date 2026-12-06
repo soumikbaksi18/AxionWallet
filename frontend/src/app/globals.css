@@ -231,18 +231,26 @@ body::after {
   color: #fff;
   border-color: transparent;
 }
-.segnav .ticks {
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 9px;
-  letter-spacing: 1px;
-  color: var(--dim);
-}
-.segnav [aria-current="page"] .ticks,
-.segnav .is-primary .ticks {
-  color: rgba(255, 255, 255, 0.6);
-}
+.segnav .nav-icon {
+    flex: none;
+    color: var(--dim);
+    transition: color 0.2s, transform 0.2s;
+  }
+  .segnav > a:hover .nav-icon {
+    color: #fff;
+  }
+  .segnav [aria-current="page"] .nav-icon,
+  .segnav .is-primary .nav-icon {
+    color: rgba(255, 255, 255, 0.85);
+  }
+  .segnav .is-primary:hover .nav-icon {
+    transform: translate(1px, -1px);
+  }
+  .segnav > .is-primary:hover {
+    background: var(--blue-hi);
+  }
 
-/* ---------- surfaces ---------- */
+  /* ---------- surfaces ---------- */
 .frame {
   position: relative;
   border-radius: 24px;
