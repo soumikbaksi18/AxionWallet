@@ -756,7 +756,7 @@ function PlanPanel({ agent, wide = false }: { agent: AgentDetail; wide?: boolean
           <span className="chip">size {Math.round(p.sizeFraction * 100)}%</span>
           <span className="chip">confidence {p.confidence}</span>
         </div>
-        <p className="eyebrow mt-6">Backtest · {b.bars} bars, costs included</p>
+        <p className="eyebrow mt-6">Selection-window backtest · {b.bars} bars, modeled costs</p>
         <Spark points={b.equity} />
         <div className={`mt-4 grid grid-cols-3 gap-5 ${wide ? "sm:grid-cols-6" : ""}`}>
           <Stat label="Return" value={`${b.totalReturnPct}%`} />

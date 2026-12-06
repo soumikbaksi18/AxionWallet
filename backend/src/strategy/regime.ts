@@ -25,8 +25,10 @@ export type Regime = {
 
 const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
+export const MIN_REGIME_BARS = 60;
+
 export function regimeOf(candles: Candle[], timeframe: Timeframe): Regime {
-  if (candles.length < 60)
+  if (candles.length < MIN_REGIME_BARS)
     throw new Error('Need at least 60 bars to read the regime');
   const closes = candles.map((c) => c.c);
   const last = candles.length - 1;

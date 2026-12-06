@@ -1,8 +1,11 @@
+import type { AgentConfig } from '../agents/agent.types.js';
 import {
   BARS_PER_YEAR,
   type Candle,
   type Timeframe,
 } from '../market/candles.js';
+import { sizeEntry } from '../risk/risk.js';
+import { MIN_REGIME_BARS, regimeOf } from '../strategy/regime.js';
 import { atr } from '../strategy/indicators.js';
 
 export type BacktestOptions = {
@@ -13,6 +16,10 @@ export type BacktestOptions = {
   stopAtr?: number;
   /** Exit when the price rises this many ATRs above entry. */
   takeProfitAtr?: number;
+  /** First evaluation bar; earlier bars can warm indicators and generate its signal. */
+  firstFill?: number;
+  /** The same entry size and risk budget inputs used by live trading. */
+  wallet?: { config: AgentConfig; sizeFraction: number };
 };
 
 export type BacktestTrade = {
@@ -35,6 +42,9 @@ export type BacktestResult = {
   trades: number;
   winRatePct: number;
   exposurePct: number;
+  turnoverPct?: number;
+  modeledCostsUsd?: number;
+  skippedEntries?: number;
   /** Up to 200 points of [time, equity], equity starting at 1. */
   equity: [number, number][];
   /** The last 50 trades. */
@@ -59,8 +69,32 @@ export function backtest(
   const cost = (opts.costBps ?? 35) / 10_000;
   const a = atr(candles, 14);
 
-  let equity = 1;
-  let peak = 1;
+  const firstFill = opts.firstFill ?? 1;
+  if (
+    !Number.isSafeInteger(firstFill) ||
+    firstFill < (opts.wallet ? MIN_REGIME_BARS : 1) ||
+    firstFill >= candles.length
+  )
+    throw new Error(
+      'First fill must be an evaluation bar after at least one signal bar',
+    );
+  const initialCash = opts.wallet?.config.allocationUsd ?? 1;
+  if (
+    !Number.isFinite(initialCash) ||
+    initialCash <= 0 ||
+    cost < 0 ||
+    cost >= 1
+  )
+    throw new Error('Invalid replay cash or cost');
+  let cash = initialCash;
+  let peak = initialCash;
+  let spentToday = 0;
+  let day = -1;
+  let hour = -1;
+  let actions = 0;
+  let turnover = 0;
+  let fees = 0;
+  let skippedEntries = 0;
   let maxDd = 0;
   let inPos = false;
   let armed = true;
@@ -71,11 +105,15 @@ export function backtest(
   let take = Infinity;
   let barsIn = 0;
   const trades: BacktestTrade[] = [];
-  const curve: number[] = [1];
+  const curve: number[] = [initialCash];
   const returns: number[] = [];
 
   const exit = (price: number, t: number, reason: BacktestTrade['reason']) => {
-    equity = units * price * (1 - cost);
+    const gross = units * price;
+    cash += gross * (1 - cost);
+    fees += gross * cost;
+    turnover += gross;
+    actions++;
     trades.push({
       entryT,
       exitT: t,
@@ -88,26 +126,63 @@ export function backtest(
     units = 0;
   };
 
-  for (let i = 1; i < candles.length; i++) {
+  for (let i = firstFill; i < candles.length; i++) {
     const bar = candles[i];
     const want = desired[i - 1];
     if (!want) armed = true;
+    const dayAtFill = Math.floor(bar.t / 86_400_000);
+    if (dayAtFill !== day) {
+      day = dayAtFill;
+      spentToday = 0;
+    }
+    const hourAtFill = Math.floor(bar.t / 3_600_000);
+    if (hourAtFill !== hour) {
+      hour = hourAtFill;
+      actions = 0;
+    }
 
     if (inPos && !want) exit(bar.o, bar.t, 'signal');
     else if (!inPos && want && armed) {
-      entry = bar.o;
-      entryT = bar.t;
-      units = (equity * (1 - cost)) / entry;
-      const atrNow = a[i - 1];
-      stop =
-        opts.stopAtr && Number.isFinite(atrNow)
-          ? entry - opts.stopAtr * atrNow
-          : -Infinity;
-      take =
-        opts.takeProfitAtr && Number.isFinite(atrNow)
-          ? entry + opts.takeProfitAtr * atrNow
-          : Infinity;
-      inPos = true;
+      const config = opts.wallet?.config;
+      const allowed =
+        !config ||
+        (bar.t < config.expiresAt && actions < config.maxActionsPerHour);
+      const entryCash = opts.wallet
+        ? sizeEntry({
+            ...opts.wallet,
+            volAnnualPct: regimeOf(
+              candles.slice(Math.max(0, i - 500), i),
+              opts.timeframe,
+            ).volAnnualPct,
+            spentTodayUsd: spentToday,
+            deployedUsd: 0,
+            cashUsd: cash,
+          }).usd
+        : cash;
+      if (allowed && entryCash >= (opts.wallet ? 1 : Number.MIN_VALUE)) {
+        entry = bar.o;
+        entryT = bar.t;
+        units = opts.wallet
+          ? entryCash / (entry * (1 + cost))
+          : (entryCash * (1 - cost)) / entry;
+        cash -= entryCash;
+        spentToday += entryCash;
+        fees += entryCash - units * entry;
+        turnover += entryCash;
+        actions++;
+        const atrNow = a[i - 1];
+        stop =
+          opts.stopAtr && Number.isFinite(atrNow)
+            ? entry - opts.stopAtr * atrNow
+            : -Infinity;
+        take =
+          opts.takeProfitAtr && Number.isFinite(atrNow)
+            ? entry + opts.takeProfitAtr * atrNow
+            : Infinity;
+        inPos = true;
+      } else {
+        skippedEntries++;
+      }
     }
 
     if (inPos) {
@@ -126,7 +201,7 @@ export function backtest(
       }
     }
 
-    const mark = inPos ? units * bar.c : equity;
+    const mark = cash + (inPos ? units * bar.c : 0);
     if (inPos) barsIn++;
     returns.push(mark / curve[curve.length - 1] - 1);
     curve.push(mark);
@@ -134,7 +209,14 @@ export function backtest(
     maxDd = Math.max(maxDd, (peak - mark) / peak);
   }
   const lastBar = candles[candles.length - 1];
-  if (inPos) exit(lastBar.c, lastBar.t, 'end');
+  if (inPos) {
+    exit(lastBar.c, lastBar.t, 'end');
+    if (opts.wallet) {
+      curve[curve.length - 1] = cash;
+      returns[returns.length - 1] = cash / curve[curve.length - 2] - 1;
+      maxDd = Math.max(maxDd, (peak - cash) / peak);
+    }
+  }
 
   const mean = returns.reduce((s, r) => s + r, 0) / returns.length;
   const sd = Math.sqrt(
@@ -145,29 +227,38 @@ export function backtest(
   const wins = trades.filter((t) => t.returnPct > 0).length;
 
   return {
-    bars: candles.length,
-    from: candles[0].t,
+    bars: candles.length - firstFill + 1,
+    from: candles[firstFill - 1].t,
     to: lastBar.t,
-    totalReturnPct: r2((equity - 1) * 100),
+    totalReturnPct: r2((cash / initialCash - 1) * 100),
     buyHoldReturnPct: r2(
-      ((lastBar.c * (1 - cost) ** 2) / candles[1].o - 1) * 100,
+      ((lastBar.c * (1 - cost) ** 2) / candles[firstFill].o - 1) * 100,
     ),
     maxDrawdownPct: r2(maxDd * 100),
     sharpe:
       sd > 0 ? r2((mean / sd) * Math.sqrt(BARS_PER_YEAR[opts.timeframe])) : 0,
     trades: trades.length,
     winRatePct: trades.length ? r2((wins / trades.length) * 100) : 0,
-    exposurePct: r2((barsIn / (candles.length - 1)) * 100),
+    exposurePct: r2((barsIn / (candles.length - firstFill)) * 100),
+    ...(opts.wallet
+      ? {
+          turnoverPct: r2((turnover / initialCash) * 100),
+          modeledCostsUsd: r2(fees),
+          skippedEntries,
+        }
+      : {}),
     equity: curve
       .filter((_, i) => i % step === 0 || i === curve.length - 1)
       .map((e, j, arr) => [
         candles[
           Math.min(
             candles.length - 1,
-            j === arr.length - 1 ? candles.length - 1 : j * step,
+            j === arr.length - 1
+              ? candles.length - 1
+              : firstFill - 1 + j * step,
           )
         ].t,
-        r2(e * 100) / 100,
+        r2((e / initialCash) * 100) / 100,
       ]),
     recentTrades: trades.slice(-50),
   };
