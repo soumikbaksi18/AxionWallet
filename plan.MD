@@ -14,7 +14,7 @@ I ship the work as five commits. Each one builds and passes its tests on its own
 |---|---|---|---|
 | 1 | Shared protocol (`shared/`) | Intent and mandate encoding, policy rules, ENS record keys, SLH-DSA signing, PQ sign-in | Done |
 | 2 | Contracts (`contracts/`, Foundry) | Phases 1–3: verifier, AxionAccount, AxionFactory, ENS resolver permissions | Done (local); Sepolia deploy pending |
-| 3 | Agent brain (`backend/`) | Phase 4: market data, strategies, backtests, LLM planner, risk gate, paper trading | |
+| 3 | Agent brain (`backend/`) | Phase 4: market data, strategies, backtests, LLM planner, risk gate, paper trading, PQ sign-in, LLM keys | Done (paper mode) |
 | 4 | Live path + frontend wiring | Phases 2, 4, 5: PQ sign-in, relayer, indexer, real keys and feed in the UI | |
 | 5 | ScoreBond + AxionAgentHook | Phase 6, red-team demo, README, threat model, FEEDBACK.md | |
 
@@ -85,24 +85,29 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 - [x] `rationaleHash` in every intent and event, so the feed proves what the agent said.
 
 **Trading pipeline** (spot, long or flat: buy WETH with USDC, sell back)
-- [ ] Market data: candles (15m–1h) for signals, an on-chain oracle for minOut. A data guard refuses stale or gappy data.
-- [ ] Regime features: ADX, volatility, ATR, MA slope.
-- [ ] Six plain-math strategies: EMA cross, MACD, Supertrend, RSI, Bollinger reversion, Donchian breakout with an ADX filter.
-- [ ] AI planner picks one strategy and its parameters from the regime. Output is strict Zod, clamped to the mandate, with one repair round.
-- [ ] Backtest 30–90 days against buy-and-hold, with fees. The owner sees it before turning the agent on.
-- [ ] Paper mode first, then live.
-- [ ] Volatility-scaled size, ATR stop-loss and take-profit watched every ~5 s.
-- [ ] AI supervisor every 15 min while holding: KEEP or CLOSE.
-- [ ] News sentiment as an impact score. Headlines go to the LLM as untrusted data (this is also the red-team injection path).
-- [ ] Risk gate before signing, kill switch, circuit breakers. On a trip the agent stops signing and sets `axion.lastAction` to self-paused.
+- [x] Market data: candles (15m–4h) for signals, an on-chain oracle for minOut. A data guard refuses stale or gappy data. (Oracle read on-chain arrives with the live path.)
+- [x] Regime features: ADX, volatility, ATR, MA slope.
+- [x] Six plain-math strategies: EMA cross, MACD, Supertrend, RSI, Bollinger reversion, Donchian breakout with an ADX filter.
+- [x] AI planner picks one strategy and its parameters from the regime. Output is strict Zod, clamped to the mandate, with one repair round. A rule-based plan takes over when the model fails, is out of quota, or its plan backtests a drawdown over 35%.
+- [x] Backtest against buy-and-hold, with fees (500 bars: ~21 days on 1h, ~83 days on 4h). The owner sees it before turning the agent on.
+- [ ] Paper mode first, then live. (Paper done; live answers 409 until the relayer lands.)
+- [x] Volatility-scaled size, ATR stop-loss and take-profit watched every ~5 s.
+- [x] AI supervisor every 15 min while holding (hourly on the shared demo model): KEEP or CLOSE. Any failure means KEEP.
+- [x] News sentiment as an impact score. Headlines go to the LLM as untrusted data (this is also the red-team injection path).
+- [ ] Risk gate before signing, kill switch, circuit breakers. On a trip the agent stops signing and sets `axion.lastAction` to self-paused. (Gate, kill switch and breakers done in paper mode; the ENS record comes with the live path.)
 - [ ] Each action is sent once: saved before sending, uncertain results polled, one action in flight per account.
 
 **LLM keys (bring your own)**
-- [ ] Providers: DeepSeek, Sarvam, Anthropic, OpenAI, or any OpenAI-compatible URL.
-- [ ] Keys stored server-side, encrypted (AES-GCM), bound to the account, masked in the UI, checked with a test call on save.
-- [ ] A default demo key with a small quota, so judges can try it without one.
+- [x] Providers: DeepSeek, Sarvam, Anthropic, OpenAI, or any OpenAI-compatible URL (https, public hosts only).
+- [x] Keys stored server-side, encrypted (AES-GCM), bound to the account, masked in the UI, checked with a test call on save.
+- [x] A default demo key with a small quota (40 calls per account per day), so judges can try it without one.
 
 **Checkpoint:** one allowed trade and one rejected trade, both on-chain.
+
+**Backend API (C3).** Bearer token from the PQ sign-in on every route except `/health` and `/auth/*`.
+- `POST /auth/challenge {publicKey}` → challenge and the message to sign; `POST /auth/verify {nonce, signature}` → access token (15 min). `GET /me`.
+- `GET /llm/providers`, `GET|POST /llm/keys`, `DELETE /llm/keys/:id`, `POST /llm/keys/:id/test`.
+- `POST /agents`, `GET /agents`, `GET|DELETE /agents/:id`, `POST /agents/:id/{plan,backtest,start,pause,resume,kill}`, `PATCH /agents/:id/mandate`, `GET /agents/:id/{decisions,positions}`, `GET /agents/:id/events` (SSE; read with fetch streaming, since it needs the Authorization header).
 
 ## Phase 5 — Frontend
 

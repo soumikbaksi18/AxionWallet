@@ -33,6 +33,7 @@ coverage/
 next-env.d.ts
 
 # Local env and secrets
+/backend/data/
 .env
 .env.*
 !.env.example
