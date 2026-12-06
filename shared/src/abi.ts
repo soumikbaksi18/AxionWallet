@@ -50,12 +50,24 @@ export const factoryAbi = parseAbi([
 export const resolverAbi = parseAbi([
   "function setText(bytes32 node, string key, string value)",
   "function setData(bytes32 node, string key, bytes value)",
+  "function setAddr(bytes32 node, address a)",
   "function text(bytes32 node, string key) view returns (string)",
   "function data(bytes32 node, string key) view returns (bytes)",
   "function addr(bytes32 node) view returns (address)",
   "event TextChanged(bytes32 indexed node, string indexed indexedKey, string key, string value)",
   "event DataChanged(bytes32 indexed node, string indexed indexedKey, string key, bytes value)",
 ]);
+
+/** ERC-8004 Identity Registry: an ERC-721 whose token URI is the agent's registration file. */
+export const identityRegistryAbi = parseAbi([
+  "function register(string agentURI) returns (uint256 agentId)",
+  "function transferFrom(address from, address to, uint256 tokenId)",
+  "function ownerOf(uint256 tokenId) view returns (address)",
+  "function tokenURI(uint256 tokenId) view returns (string)",
+  "event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)",
+]);
+
+export const erc1271Abi = parseAbi(["function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)"]);
 
 export const ensRegistryAbi = parseAbi([
   "function owner(bytes32 node) view returns (address)",
@@ -91,4 +103,71 @@ export const poolManagerAbi = parseAbi(["function extsload(bytes32 slot) view re
 /** Uniswap v4-core's PoolSwapTest router (test networks): used to keep the demo pool at the oracle price. */
 export const swapRouterAbi = parseAbi([
   `function swap(${POOL_KEY} key, (bool zeroForOne, int256 amountSpecified, uint160 sqrtPriceLimitX96) params, (bool takeClaims, bool settleUsingBurn) testSettings, bytes hookData) payable returns (int256 delta)`,
+]);
+
+const SCORE = "(bytes32 agent, address account, address poster, address challenger, uint64 b0, uint64 b1, uint64 postedAt, uint64 challengedAt, uint8 tier, uint8 state, uint8 votesWrong, uint8 votesRight, bytes32 scoreHash)";
+
+/** contracts/src/ScoreBond.sol. `state`: 0 none, 1 posted, 2 challenged, 3 cleared, 4 final, 5 slashed, 6 expired. */
+export const scoreBondAbi = parseAbi([
+  "function postScore(bytes32 agent, uint64 b0, uint64 b1, uint8 tier, string payload) returns (uint256 scoreId)",
+  "function challenge(uint256 scoreId)",
+  "function vote(uint256 scoreId, bool wrong)",
+  "function finalize(uint256 scoreId, string payload)",
+  "function expire(uint256 scoreId)",
+  "function donate()",
+  "function setValidationRequest(bytes32 agent, bytes32 requestHash)",
+  `function scores(uint256 scoreId) view returns (${SCORE})`,
+  "function scoreCount() view returns (uint256)",
+  "function openScore(bytes32 agent) view returns (uint256)",
+  "function standing(bytes32 agent) view returns (uint8 tier, uint64 finalizedAt, uint64 b1, uint256 scoreId)",
+  "function accountStanding(address account) view returns (uint8 tier, uint64 finalizedAt, uint64 b1, uint256 scoreId)",
+  "function status(bytes32 agent) view returns (uint8 tier, bool scored, bool pending)",
+  "function feeTier(address account) view returns (uint8 tier, bool scored)",
+  "function slashed(address poster) view returns (bool)",
+  "function isCommittee(address member) view returns (bool)",
+  "function voted(uint256 scoreId, address member) view returns (bool)",
+  "function bond() view returns (uint256)",
+  "function bondToken() view returns (address)",
+  "function window() view returns (uint256)",
+  "function maxAge() view returns (uint256)",
+  "function threshold() view returns (uint8)",
+  "function pendingDonation() view returns (uint256)",
+  "event ScorePosted(uint256 indexed scoreId, bytes32 indexed agent, address indexed poster, uint64 b0, uint64 b1, uint8 tier, string payload)",
+  "event ScoreChallenged(uint256 indexed scoreId, address indexed challenger)",
+  "event Voted(uint256 indexed scoreId, address indexed member, bool wrong)",
+  "event ScoreSlashed(uint256 indexed scoreId, address indexed challenger, uint256 toChallenger, uint256 toLps)",
+  "event ScoreCleared(uint256 indexed scoreId)",
+  "event ScoreFinalized(uint256 indexed scoreId, bytes32 indexed agent, address indexed account, uint8 tier)",
+  "event ScoreExpired(uint256 indexed scoreId)",
+  "event Donated(uint256 amount)",
+  "event CommitteeSet(address[] members, uint8 threshold)",
+  "error NotAxionAccount()",
+  "error PosterSlashed()",
+  "error SelfScore()",
+  "error UnknownAgent()",
+  "error BadRange()",
+  "error BadTier()",
+  "error BadPayload()",
+  "error ScoreOpen()",
+  "error WrongState()",
+  "error WindowClosed()",
+  "error WindowOpen()",
+  "error NotCommittee()",
+  "error AlreadyVoted()",
+  "error TooEarly()",
+  "error TransferFailed()",
+]);
+
+export const SCORE_STATES = ["none", "posted", "challenged", "cleared", "final", "slashed", "expired"] as const;
+export type ScoreState = (typeof SCORE_STATES)[number];
+
+/** contracts/src/AxionAgentHook.sol. */
+export const agentHookAbi = parseAbi([
+  "function feeFor(address account) view returns (uint24)",
+  "function scoreBond() view returns (address)",
+]);
+
+/** Uniswap v4 PoolManager's Swap event; `fee` is the LP fee the swap paid, as the hook set it. */
+export const poolSwapEventAbi = parseAbi([
+  "event Swap(bytes32 indexed id, address indexed sender, int128 amount0, int128 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint24 fee)",
 ]);

@@ -1,6 +1,6 @@
 "use client";
 
-import type { AuthChallenge, Intent, IntentDomain, OwnerCalls } from "@axion/shared";
+import type { AuthChallenge, Consent, Intent, IntentDomain, OwnerCalls } from "@axion/shared";
 import type { Hex } from "viem";
 import type { SignerRequest, SignerResponse } from "./signer.worker";
 
@@ -44,6 +44,8 @@ export const signer = {
   load: (phrase: string) => call<{ publicKey: Hex }>({ type: "load", phrase }),
   auth: (challenge: AuthChallenge) => call<Hex>({ type: "auth", challenge }),
   ownerCalls: (op: OwnerCalls, domain: IntentDomain) => call<Hex>({ type: "ownerCalls", op, domain }),
+  /** The account's ERC-1271 signature that it agrees to be listed under a name (ENSIP-28). */
+  consent: (consent: Consent, chainId: number) => call<Hex>({ type: "consent", consent, chainId }),
   intent: (intent: Intent, domain: IntentDomain) => call<Hex>({ type: "intent", intent, domain }),
   forget() {
     worker?.terminate();

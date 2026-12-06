@@ -1,8 +1,10 @@
 "use client";
 
+import { agentNodeOf, nodeOf } from "@axion/shared";
 import type { Address } from "viem";
 import { api } from "./api";
 import { type CallLine, readAgentBatch, signBatch } from "./batch";
+import { signer } from "./signer";
 import type { Agent, AgentConfig, ChainConfig, PreparedBatch } from "./types";
 
 /** What the UI needs to show a signature in progress and to check a batch first. */
@@ -40,13 +42,22 @@ async function signed<T>(
   return result as T;
 }
 
-/** Creates the agent's ENS name and records with one owner signature, then trades live. */
-export function goLive(agent: Agent, ctx: SignContext) {
+const CONSENT_SECONDS = 365 * 86_400;
+
+/**
+ * Creates the agent's ENS name and records, then trades live. The owner signs twice: first the
+ * account's consent to be listed under the agent's name, then the batch that publishes it.
+ */
+export async function goLive(agent: Agent, ctx: SignContext) {
+  const expiresAt = BigInt(Math.floor(Date.now() / 1000) + CONSENT_SECONDS);
+  const node = agentNodeOf(nodeOf(ctx.ownerName), agent.ensLabel);
+  const signature = await signer.consent({ node, accountChainId: ctx.chain.chainId, account: ctx.account, expiresAt }, ctx.chain.chainId);
+  const consent = { expiresAt: expiresAt.toString(), signature };
   return signed(
     agent,
     ctx,
-    () => api<PreparedBatch>(`/agents/${agent.id}/live/prepare`, { method: "POST" }),
-    (s) => api<{ agent: Agent; tx: string }>(`/agents/${agent.id}/live/activate`, { body: s }),
+    () => api<PreparedBatch>(`/agents/${agent.id}/live/prepare`, { body: { consent } }),
+    (s) => api<{ agent: Agent; tx: string }>(`/agents/${agent.id}/live/activate`, { body: { ...s, consent } }),
   );
 }
 

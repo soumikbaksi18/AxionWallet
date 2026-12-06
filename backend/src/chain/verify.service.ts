@@ -6,6 +6,19 @@ import {
 import { InjectDrizzle } from '@nestjs/drizzle';
 import {
   accountAbi,
+  AGENT_KEYS,
+  agentNodeOf,
+  decodeAccountProof,
+  decodeAccounts,
+  consentDigest,
+  CONSENT_MAX_SECONDS,
+  ensServiceOf,
+  erc1271Abi,
+  erc7930,
+  IDENTITY_REGISTRY,
+  identityRegistryAbi,
+  parseAgentContext,
+  parseRegistrationUri,
   decodeMandate,
   ENS_KEYS,
   ensRegistryAbi,
@@ -30,7 +43,10 @@ import type { Database } from '../db/database.js';
 import { chainEvents } from '../db/schema.js';
 import { ChainService } from './chain.service.js';
 import { isDeployed } from './chain-reads.js';
+import { ScoreService } from './score.service.js';
 
+/** How many agent labels (`trader` … `trader-12`) the fleet view looks up. */
+const FLEET_LABELS = 12;
 const EVENTS_SHOWN = 25;
 const EVENTS_SCANNED = 400;
 const AGENT_EVENTS = new Set(['Executed', 'Rejected', 'AgentReported']);
@@ -44,6 +60,7 @@ const AGENT_EVENTS = new Set(['Executed', 'Rejected', 'AgentReported']);
 export class VerifyService {
   constructor(
     private readonly chain: ChainService,
+    private readonly scores: ScoreService,
     @InjectDrizzle() private readonly db: Database,
   ) {}
 
@@ -131,11 +148,17 @@ export class VerifyService {
             ? ('account' as const)
             : ('name' as const),
         account,
+        /** The account's agents: the subnames it owns under its own name. */
+        fleet:
+          account && account.node === node
+            ? await this.fleet(name, node, owner)
+            : [],
       };
     }
 
     const parentName = name.slice(name.indexOf('.') + 1);
     const parentNode = nodeOf(parentName);
+    const identity = await this.identity(name, node, owner);
     const [ledger, nonce] = account
       ? await Promise.all([
           client.readContract({
@@ -168,6 +191,7 @@ export class VerifyService {
         statusRaw,
         model: model || null,
         lastAction: lastAction || null,
+        ...identity,
         score: score || null,
         policyRaw,
         mandate: this.mandate(policyRaw, d),
@@ -182,8 +206,199 @@ export class VerifyService {
             }
           : null,
       },
+      /** ScoreBond's view of the agent: standing, the score in its challenge window, the fee it pays. */
+      scoring: await this.scores.agent(node, owner),
       events: account ? await this.events(owner, node, d) : [],
     };
+  }
+
+  /**
+   * What the name says about itself in the ENSIP-25, 26, 28 and 31 records, each claim checked
+   * against the chain: the registry entry must name this ENS name back, and a listed account
+   * must have signed its consent (ERC-1271, so an Axion account answers with SLH-DSA).
+   */
+  private async identity(name: string, node: Hex, owner: Address) {
+    const { deployment: d, client } = this.chain.require();
+    const resolver = { address: d.resolver, abi: resolverAbi } as const;
+    const text = (key: string) =>
+      client.readContract({
+        ...resolver,
+        functionName: 'text',
+        args: [node, key],
+      });
+    const data = (key: string) =>
+      client.readContract({
+        ...resolver,
+        functionName: 'data',
+        args: [node, key],
+      });
+
+    const [payTo, description, contextRaw, web, payRaw, listed] =
+      await Promise.all([
+        client.readContract({
+          ...resolver,
+          functionName: 'addr',
+          args: [node],
+        }),
+        text(AGENT_KEYS.description),
+        text(AGENT_KEYS.context),
+        text(AGENT_KEYS.endpoint('web')),
+        data(AGENT_KEYS.paymentPreference),
+        data(AGENT_KEYS.accounts(d.chainId)),
+      ]);
+
+    const known: [Hex, string][] = [
+      [erc7930(d.chainId, d.usdc), 'USDC'],
+      [erc7930(d.chainId, d.weth), 'WETH'],
+    ];
+    const chainName =
+      { 1: 'Ethereum', 11155111: 'Sepolia', 31337: 'local chain' }[d.chainId] ??
+      `chain ${d.chainId}`;
+    const asset = known.find(([id]) => id === payRaw.toLowerCase());
+
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    const accounts = await Promise.all(
+      decodeAccounts(listed).map(async (account) => {
+        const proof = decodeAccountProof(
+          await data(AGENT_KEYS.accountProof(d.chainId, account)),
+        );
+        const inTime =
+          !!proof &&
+          proof.expiresAt > now &&
+          proof.expiresAt <= now + CONSENT_MAX_SECONDS;
+        const consented =
+          inTime &&
+          (await client
+            .readContract({
+              address: account,
+              abi: erc1271Abi,
+              functionName: 'isValidSignature',
+              args: [
+                consentDigest(
+                  {
+                    node,
+                    accountChainId: d.chainId,
+                    account,
+                    expiresAt: proof.expiresAt,
+                  },
+                  d.chainId,
+                ),
+                proof.signature,
+              ],
+            })
+            .then((magic) => magic === '0x1626ba7e')
+            .catch(() => false));
+        return {
+          account,
+          chainId: d.chainId,
+          expiresAt: proof ? Number(proof.expiresAt) * 1000 : null,
+          /** True only when the account itself accepted the signature just now. */
+          consented,
+          isNameOwner: isAddressEqual(account, owner),
+        };
+      }),
+    );
+
+    return {
+      /** Where a payment to this name goes; null when the name has no address record. */
+      payTo: payTo === zeroAddress ? null : payTo,
+      description: description || null,
+      web: web || null,
+      payIn:
+        payRaw === '0x'
+          ? null
+          : {
+              raw: payRaw,
+              label: asset ? `${asset[1]} on ${chainName}` : null,
+            },
+      accounts,
+      registry: await this.registryLink(name, contextRaw, text),
+    };
+  }
+
+  /** ENSIP-25, both directions: the name confirms the entry and the entry names the name. */
+  private async registryLink(
+    name: string,
+    contextRaw: string,
+    text: (key: string) => Promise<string>,
+  ) {
+    const { deployment: d, client } = this.chain.require();
+    const claim = parseAgentContext(contextRaw)?.erc8004;
+    const registry = IDENTITY_REGISTRY[d.chainId];
+    if (
+      !claim ||
+      !registry ||
+      typeof claim.agentId !== 'string' ||
+      !/^\d{1,40}$/.test(claim.agentId) ||
+      String(claim.registry).toLowerCase() !==
+        `eip155:${d.chainId}:${registry}`.toLowerCase()
+    )
+      return null;
+    const entry = { address: registry, abi: identityRegistryAbi } as const;
+    const tokenId = BigInt(claim.agentId);
+    const [confirmation, uri, holder] = await Promise.all([
+      text(
+        AGENT_KEYS.registration(erc7930(d.chainId, registry), claim.agentId),
+      ),
+      client
+        .readContract({ ...entry, functionName: 'tokenURI', args: [tokenId] })
+        .catch(() => ''),
+      client
+        .readContract({ ...entry, functionName: 'ownerOf', args: [tokenId] })
+        .catch(() => null),
+    ]);
+    const nameConfirms = confirmation !== '';
+    const entryNamesIt = ensServiceOf(parseRegistrationUri(uri)) === name;
+    return {
+      registry,
+      agentId: claim.agentId,
+      holder,
+      nameConfirms,
+      entryNamesIt,
+      verified: nameConfirms && entryNamesIt,
+    };
+  }
+
+  /** Agents are named `trader`, `trader-2`, … under the account's name; each is looked up. */
+  private async fleet(parentName: string, parentNode: Hex, account: Address) {
+    const { deployment: d, client } = this.chain.require();
+    const labels = Array.from({ length: FLEET_LABELS }, (_, i) =>
+      i === 0 ? 'trader' : `trader-${i + 1}`,
+    );
+    const found = await Promise.all(
+      labels.map(async (label) => {
+        const node = agentNodeOf(parentNode, label);
+        const owner = await client.readContract({
+          address: d.ens,
+          abi: ensRegistryAbi,
+          functionName: 'owner',
+          args: [node],
+        });
+        if (!isAddressEqual(owner, account)) return null;
+        const read = (functionName: 'text' | 'data', key: string) =>
+          client.readContract({
+            address: d.resolver,
+            abi: resolverAbi,
+            functionName,
+            args: [node, key],
+          });
+        const [pqKey, status, model, score] = await Promise.all([
+          read('data', ENS_KEYS.pqKey),
+          read('text', ENS_KEYS.status),
+          read('text', ENS_KEYS.model),
+          read('text', ENS_KEYS.score),
+        ]);
+        if (pqKey === '0x') return null;
+        return {
+          name: `${label}.${parentName}`,
+          node,
+          status: parseStatus(status),
+          model: model || null,
+          score: score || null,
+        };
+      }),
+    );
+    return found.filter((a) => a !== null);
   }
 
   private async account(address: Address) {

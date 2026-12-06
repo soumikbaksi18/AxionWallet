@@ -105,6 +105,15 @@ const signedSchema = z.object({
   deadline: z.string().regex(/^\d{1,20}$/),
   signature: z.string().regex(/^0x[0-9a-fA-F]{15712}$/),
 });
+const consentSchema = z.object({
+  expiresAt: z.string().regex(/^\d{1,12}$/),
+  signature: z.string().regex(/^0x[0-9a-fA-F]{15712}$/),
+});
+const prepareSchema = z.object({ consent: consentSchema.optional() });
+const activateSchema = z.object({
+  ...signedSchema.shape,
+  consent: consentSchema.optional(),
+});
 const recordChangeSchema = z
   .object({
     status: z.enum(['active', 'paused', 'revoked']).optional(),
@@ -138,8 +147,9 @@ export class AgentsController {
   prepareLive(
     @CurrentUser() owner: Owner,
     @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: prepareSchema }) body: z.infer<typeof prepareSchema>,
   ) {
-    return this.live.prepare(owner, id);
+    return this.live.prepare(owner, id, body.consent as never);
   }
 
   /** Step 2: the owner's signature over that batch. Relays it and starts trading live. */
@@ -148,9 +158,12 @@ export class AgentsController {
   activateLive(
     @CurrentUser() owner: Owner,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body({ schema: signedSchema }) body: z.infer<typeof signedSchema>,
+    @Body({ schema: activateSchema }) body: z.infer<typeof activateSchema>,
   ) {
-    return view(this.live.activate(owner, id, body as never));
+    const { consent, ...signed } = body;
+    return view(
+      this.live.activate(owner, id, signed as never, consent as never),
+    );
   }
 
   /** A live agent's pause, resume, kill or mandate change: the batch to sign. */

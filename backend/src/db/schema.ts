@@ -92,6 +92,8 @@ export const agents = sqliteTable(
     agentPublicKey: text('agent_public_key'),
     agentSecret: text('agent_secret'),
     liveAt: integer('live_at'),
+    /** The agent's id in the ERC-8004 Identity Registry, once the relayer has registered it. */
+    registryId: text('registry_id'),
     createdAt: createdAt(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
       .notNull()
@@ -212,6 +214,7 @@ export type ChainTxKind =
   | 'agent-intent'
   | 'agent-report'
   | 'oracle'
+  | 'agent-registry'
   | 'keeper';
 export type ChainTxRow = typeof chainTxs.$inferSelect;
 export type ChainEventRow = typeof chainEvents.$inferSelect;

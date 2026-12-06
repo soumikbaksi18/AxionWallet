@@ -10,6 +10,7 @@ import { FakeModel, overrideModels } from '@nestjs/ai/testing';
 import {
   agentNodeOf,
   callFromJson,
+  erc7930,
   erc20Abi,
   keypairFromSeed,
   nodeOf,
@@ -18,6 +19,7 @@ import {
   randomSeed,
   resolverAbi,
   signAuth,
+  signConsent,
   signOwnerCalls,
 } from '@axion/shared';
 import request from 'supertest';
@@ -60,6 +62,7 @@ describe.skipIf(!RPC || !existsSync(DEPLOYMENT))('Live trading (anvil)', () => {
   let ownerSecret: Uint8Array;
   let agentId: string;
   let agentNode: Hex;
+  let ensName: string;
   let deployment: {
     usdc: Address;
     weth: Address;
@@ -217,7 +220,8 @@ describe.skipIf(!RPC || !existsSync(DEPLOYMENT))('Live trading (anvil)', () => {
     expect(info.body.deployed).toBe(true);
     expect(info.body.ensName).toBe(`${label}.${deployment.rootName}`);
     expect(info.body.balances.usdc.amount).toBe(1000);
-    agentNode = agentNodeOf(nodeOf(info.body.ensName), 'trader');
+    ensName = info.body.ensName;
+    agentNode = agentNodeOf(nodeOf(ensName), 'trader');
   }, 60_000);
 
   it('takes a planned agent live with an owner-signed ENS batch', async () => {
@@ -264,11 +268,34 @@ describe.skipIf(!RPC || !existsSync(DEPLOYMENT))('Live trading (anvil)', () => {
       .send({ mode: 'live' })
       .expect(409);
 
+    // The account's consent to be listed under the agent's name (ENSIP-28). One signed for
+    // another name is refused before anything is sent.
+    const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 365 * 86_400);
+    const consentFor = (node: Hex) => ({
+      expiresAt: expiresAt.toString(),
+      signature: signConsent(
+        { node, accountChainId: 31337, account, expiresAt },
+        31337,
+        ownerSecret,
+      ),
+    });
+    await request(server)
+      .post(`/agents/${agentId}/live/prepare`)
+      .set(auth())
+      .send({ consent: consentFor(nodeOf('trader.someone-else.axion.eth')) })
+      .expect(422);
+    const consent = consentFor(agentNode);
     const res = await signed(
       `/agents/${agentId}/live/prepare`,
       `/agents/${agentId}/live/activate`,
+      { consent },
+      (s) => ({ ...s, consent }),
     );
     expect(res.status).toBe(200);
+    const setup = await client.getTransactionReceipt({ hash: res.body.tx });
+    console.log(`setup batch gas: ${setup.gasUsed}`);
+    // Sepolia refuses a transaction above 16,777,216 gas.
+    expect(setup.gasUsed).toBeLessThan(14_000_000n);
     expect(res.body.agent.mode).toBe('live');
     expect(res.body.agent.status).toBe('active');
     expect(res.body.agent.agentNode).toBe(agentNode);
@@ -281,6 +308,50 @@ describe.skipIf(!RPC || !existsSync(DEPLOYMENT))('Live trading (anvil)', () => {
       args: [agentNode, 'axion.status'],
     });
     expect(status).toBe('active');
+    // The agent's name is payable (it points at the account) and says what it is paid in.
+    const record = { address: deployment.resolver, abi: resolverAbi } as const;
+    expect(
+      await client.readContract({
+        ...record,
+        functionName: 'addr',
+        args: [agentNode],
+      }),
+    ).toBe(account);
+    expect(
+      await client.readContract({
+        ...record,
+        functionName: 'data',
+        args: [agentNode, 'payment-preference'],
+      }),
+    ).toBe(erc7930(31337, deployment.usdc));
+    expect(
+      await client.readContract({
+        ...record,
+        functionName: 'text',
+        args: [agentNode, 'description'],
+      }),
+    ).toContain('Trading agent of');
+
+    // The public verifier asks the account itself (ERC-1271, SLH-DSA on-chain) about the consent.
+    const agentName = `trader.${ensName}`;
+    const seen = await request(server).get(`/verify/${agentName}`).expect(200);
+    expect(seen.body.agent.payTo).toBe(account);
+    expect(seen.body.agent.payIn.label).toBe('USDC on local chain');
+    expect(seen.body.agent.accounts).toEqual([
+      {
+        account,
+        chainId: 31337,
+        expiresAt: Number(expiresAt) * 1000,
+        consented: true,
+        isNameOwner: true,
+      },
+    ]);
+    // No ERC-8004 registry on the local chain, so there is no link to show.
+    expect(seen.body.agent.registry).toBeNull();
+    const fleet = await request(server).get(`/verify/${ensName}`).expect(200);
+    expect(fleet.body.fleet).toEqual([
+      expect.objectContaining({ name: agentName, status: 'active' }),
+    ]);
     await request(server)
       .post(`/agents/${agentId}/pause`)
       .set(auth())

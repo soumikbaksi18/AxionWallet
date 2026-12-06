@@ -7,6 +7,9 @@ import {
   callToJson,
   decodeMandate,
   ensRegistryAbi,
+  decodeAccountProof,
+  decodeAccounts,
+  IDENTITY_REGISTRY,
   nodeOf,
   parseDeployment,
   poolIdOf,
@@ -38,7 +41,7 @@ describe("agent records", () => {
   it("builds the setup batch: subname, key, mandate, status, model", () => {
     const publicKey = `0x${"ab".repeat(32)}` as Hex;
     const calls = agentSetupCalls({ ens, resolver, account, parentNode, label: "trader" }, { publicKey, mandate, model: { provider: "deepseek", model: "deepseek-chat" } });
-    expect(calls.map((c) => c.target)).toEqual([ens, resolver, resolver, resolver, resolver]);
+    expect(calls.map((c) => c.target)).toEqual([ens, resolver, resolver, resolver, resolver, resolver]);
 
     const sub = decodeFunctionData({ abi: ensRegistryAbi, data: calls[0]!.data });
     expect(sub.functionName).toBe("setSubnodeRecord");
@@ -51,6 +54,44 @@ describe("agent records", () => {
     expect(decodeMandate(policy.args[2] as Hex)).toEqual(mandate);
     expect(decodeFunctionData({ abi: resolverAbi, data: calls[3]!.data }).args).toEqual([node, "axion.status", "active"]);
     expect(decodeFunctionData({ abi: resolverAbi, data: calls[4]!.data }).args).toEqual([node, "axion.model", "deepseek:deepseek-chat"]);
+  });
+
+  it("makes the agent's name payable and publishes its profile in the ENSIP forms", () => {
+    const publicKey = `0x${"ab".repeat(32)}` as Hex;
+    const registry = IDENTITY_REGISTRY[11155111]!;
+    const signature = `0x${"cd".repeat(64)}` as Hex;
+    const calls = agentSetupCalls(
+      { ens, resolver, account, parentNode, label: "trader" },
+      {
+        publicKey,
+        mandate,
+        model: { provider: "deepseek", model: "deepseek-chat" },
+        profile: {
+          description: "Trades USDC/WETH",
+          web: "https://example.org/verify?name=trader.alice.axion.eth",
+          payIn: [{ chainId: 11155111, token: mandate.baseToken }],
+          registration: { chainId: 11155111, registry, agentId: "42" },
+          consent: { chainId: 11155111, account, expiresAt: 1_900_000_000n, signature },
+        },
+      },
+    );
+    const node = nodeOf("trader.alice.axion.eth");
+    expect(calls.every((c, i) => c.target === (i ? resolver : ens))).toBe(true);
+    const args = calls.slice(5).map((c) => {
+      const f = decodeFunctionData({ abi: resolverAbi, data: c.data });
+      return [f.functionName, ...f.args];
+    });
+    expect(args).toEqual([
+      ["setAddr", node, account],
+      ["setText", node, "description", "Trades USDC/WETH"],
+      ["setText", node, "agent-endpoint[web]", "https://example.org/verify?name=trader.alice.axion.eth"],
+      ["setData", node, "payment-preference", "0x0001000003aa36a7141c7d4b196cb0c7b01d743fbc6116a902379c7238"],
+      ["setText", node, "agent-registration[0x0001000003aa36a7148004a818bfb912233c491871b3d84c89a494bd9e][42]", "1"],
+      ["setData", node, "accounts[11155111]", `0x${"00".repeat(31)}aa`],
+      ["setData", node, "accounts[11155111][0x00000000000000000000000000000000000000aa]", expect.any(String)],
+    ]);
+    expect(decodeAccounts(args[5]![3] as Hex)).toEqual([account]);
+    expect(decodeAccountProof(args[6]![3] as Hex)).toEqual({ expiresAt: 1_900_000_000n, signature });
   });
 
   it("round-trips calls through JSON", () => {

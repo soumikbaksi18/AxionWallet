@@ -48,6 +48,7 @@ import {
 } from './chain-reads.js';
 import { OracleFeeder } from './oracle-feeder.service.js';
 import { PoolKeeper } from './pool-keeper.service.js';
+import { ScoreService } from './score.service.js';
 
 const FAUCET = {
   usdc: 1_000n * 10n ** 6n,
@@ -77,6 +78,7 @@ export class AccountService {
     private readonly accounts: AccountsRepository,
     private readonly feeder: OracleFeeder,
     private readonly keeper: PoolKeeper,
+    private readonly scores: ScoreService,
     @InjectDrizzle() private readonly db: Database,
   ) {
     this.faucetOn = config.get('FAUCET', { infer: true });
@@ -114,6 +116,11 @@ export class AccountService {
             oracle: d.oracle,
             verifier: d.verifier ?? null,
             policy: d.policy ?? null,
+            startBlock: d.startBlock,
+            scoreBond: d.scoreBond ?? null,
+            hook: d.hook ?? null,
+            legacyPoolId: d.legacyPoolId ?? null,
+            publicRpcUrl: this.scores.publicRpcUrl,
           }
         : null,
     };

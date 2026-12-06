@@ -10,4 +10,6 @@ export * from "./auth.js";
 export * from "./operations.js";
 export * from "./abi.js";
 export * from "./deployment.js";
+export * from "./identity.js";
 export * from "./records.js";
+export * from "./score.js";
