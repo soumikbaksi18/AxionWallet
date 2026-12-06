@@ -53,12 +53,14 @@ az role assignment create --role 'Website Contributor' \
 az identity federated-credential create -g "$group" --identity-name "$identity" \
   --name axionwallet-github-production \
   --issuer https://token.actions.githubusercontent.com \
-  --subject 'repo:soumikbaksi18/AxionWallet:environment:production' \
+  --subject 'repo:soumikbaksi18@98236654/AxionWallet@1485271374:environment:production' \
   --audiences api://AzureADTokenExchange --output none
 
 az identity show -g "$group" -n "$identity" --query '{clientId:clientId,tenantId:tenantId}' -o json
 az account show --query id -o tsv
 ```
+
+AxionWallet uses GitHub's immutable OIDC subject format. The numbers are GitHub's owner and repository IDs. For a different repository, take the IDs and names from that repository's GitHub API response and confirm the subject format for its OIDC settings.
 
 Set Linux Node 24 LTS with startup command `cd /home/site/wwwroot/backend && node dist/main.js`. Set `WEBSITE_RUN_FROM_PACKAGE=1` and `SCM_DO_BUILD_DURING_DEPLOYMENT=false`. The workflow only updates application code. Keep the existing runtime settings in App Service, including `PORT=3000`, `NODE_ENV=production`, `AUTH_DOMAIN=axion-wallet.vercel.app`, `CORS_ORIGINS=https://axion-wallet.vercel.app`, and `CHAIN_ID=11155111`.
 
@@ -79,4 +81,4 @@ The current Free App Service plan has one production instance and no deployment 
 - **Package deployment succeeds while smoke checks fail**. Check App Service startup logs and `/health`. A mismatched `release` means the expected ZIP is not serving traffic. If the health check succeeds but the agent lookup fails, examine RPC connectivity and the deployed Sepolia manifest. App Service logs and the Actions summary help distinguish these cases.
 - **Vercel frontend still uses localhost**. Set `NEXT_PUBLIC_API_URL=https://axionwallet-demo-api.azurewebsites.net` in the existing Vercel project's production environment and rebuild it. This requires access to that Vercel project separately.
 
-[Azure OIDC for GitHub Actions](https://learn.microsoft.com/azure/developer/github/connect-from-azure-openid-connect) · [App Service ZIP packages](https://learn.microsoft.com/azure/app-service/deploy-run-package) · [GitHub deployment environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+[Azure OIDC for GitHub Actions](https://learn.microsoft.com/azure/developer/github/connect-from-azure-openid-connect) · [GitHub OIDC subject format](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims) · [App Service ZIP packages](https://learn.microsoft.com/azure/app-service/deploy-run-package) · [GitHub deployment environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
