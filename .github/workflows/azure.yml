@@ -151,7 +151,7 @@ jobs:
             contracts/package-lock.json
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
-          version: v1.7.1
+          version: v1.8.5
           cache: false
       - name: Install dependencies and run Solidity tests
         run: |
@@ -161,6 +161,7 @@ jobs:
           (cd contracts && forge test)
           npm --prefix backend ci --no-audit --no-fund
       - name: Deploy to isolated Anvil and run the backend E2E suite
+        timeout-minutes: 5
         env:
           LIVE_RPC_URL: http://127.0.0.1:18545
         run: |
