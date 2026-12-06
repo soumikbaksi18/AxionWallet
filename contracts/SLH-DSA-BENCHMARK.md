@@ -16,12 +16,12 @@ The JavaScript command times key generation from an already sampled seed, signin
 
 The Foundry configuration pins solc 0.8.26, Cancun, the IR pipeline and 200 optimizer runs. `test_gas` measures the verifier call with `gasleft()`. That measurement excludes transaction intrinsic and calldata gas. Receipt gas includes the whole transaction, including calldata and contract work, and should be reported independently.
 
-| Sepolia operation | Transaction |
-| --- | --- |
-| Standalone verification | [Receipt](https://sepolia.etherscan.io/tx/0xb46754f3febfdf1ec45b36089626560c2191d57c7bf7ae08af2512628fc97dea) |
-| Allowed agent intent | [Receipt](https://sepolia.etherscan.io/tx/0x79b147a5fb2fc1972183ff64f79a996b204aa59d52dfb49ad95d742c8070d735) |
-| Owner-authorized ENS pause | [Receipt](https://sepolia.etherscan.io/tx/0x0dbed32eb2961b9a0f5b8b5917a6c0f34d9a425d090c0c386874f1fd7514a227) |
-| Policy-rejected agent intent | [Receipt](https://sepolia.etherscan.io/tx/0x66a645be05d912f2b8390bf096abc6486ff92f05d4745f96e4e50c60a796f253) |
+| Sepolia operation | Receipt gas | Calldata bytes | Transaction |
+| --- | ---: | ---: | --- |
+| Standalone verification | 774,958 | 8,068 | [Receipt](https://sepolia.etherscan.io/tx/0xb46754f3febfdf1ec45b36089626560c2191d57c7bf7ae08af2512628fc97dea) |
+| Allowed agent intent | 996,929 | 8,420 | [Receipt](https://sepolia.etherscan.io/tx/0x79b147a5fb2fc1972183ff64f79a996b204aa59d52dfb49ad95d742c8070d735) |
+| Owner-authorized ENS pause | 843,917 | 8,484 | [Receipt](https://sepolia.etherscan.io/tx/0x0dbed32eb2961b9a0f5b8b5917a6c0f34d9a425d090c0c386874f1fd7514a227) |
+| Policy-rejected agent intent | 860,189 | 8,420 | [Receipt](https://sepolia.etherscan.io/tx/0x66a645be05d912f2b8390bf096abc6486ff92f05d4745f96e4e50c60a796f253) |
 
 For each hash, record the chain ID, the code revision, `cast receipt --rpc-url "$SEPOLIA_RPC_URL" --json "$tx"` gasUsed, and the length of the `cast tx --rpc-url "$SEPOLIA_RPC_URL" --json "$tx"` input. The `0x` prefix is two characters and each calldata byte occupies two hexadecimal digits.
 
