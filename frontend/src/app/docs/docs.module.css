@@ -1,0 +1,162 @@
+.hero::before {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  content: "";
+  background:
+    radial-gradient(ellipse at 88% 12%, color-mix(in srgb, var(--blue) 38%, transparent), transparent 65%),
+    radial-gradient(ellipse at 100% 100%, color-mix(in srgb, var(--magenta) 17%, transparent), transparent 55%),
+    linear-gradient(135deg, var(--ink) 40%, color-mix(in srgb, var(--ink) 75%, var(--blue)));
+}
+
+.demo {
+  border-top: 2px solid var(--blue-hi);
+}
+
+.demoLink,
+.article a {
+  color: var(--cyan);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.demoLink:hover,
+.article a:hover {
+  color: var(--text);
+}
+
+.outline a {
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.25;
+}
+
+.outline a:hover,
+.outline a:focus-visible {
+  background: var(--line);
+}
+
+.outline a svg {
+  color: var(--mute);
+}
+
+.article {
+  color: color-mix(in srgb, var(--text) 88%, var(--ink));
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+.chapter {
+  max-width: 72ch;
+  padding-bottom: 2.5rem;
+  scroll-margin-top: 1.5rem;
+}
+
+.chapter + .chapter {
+  padding-top: 2.5rem;
+  border-top: 1px solid var(--line-2);
+}
+
+.chapter:target > h2 {
+  color: var(--cyan);
+}
+
+.chapter h2,
+.chapter h3 {
+  color: var(--text);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.17;
+}
+
+.chapter h2 {
+  margin-bottom: 1rem;
+  font-size: clamp(1.75rem, 4vw, 2.75rem);
+}
+
+.chapter h3 {
+  margin-top: 1.75rem;
+  font-size: 1.25rem;
+}
+
+.chapter :is(p, ul, ol, figure) + :is(p, ul, ol, figure),
+.chapter h3 + :is(p, figure, ol) {
+  margin-top: 0.85rem;
+}
+
+.chapter :is(ul, ol) {
+  padding-inline-start: 1.3rem;
+}
+
+.chapter ul {
+  list-style: disc;
+}
+
+.chapter ol {
+  list-style: decimal;
+}
+
+.chapter li + li {
+  margin-top: 0.55rem;
+}
+
+.chapter :not(pre) > code {
+  padding-inline: 0.25rem;
+  border-radius: 3px;
+  background: var(--line);
+  color: var(--text);
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+
+.chapter code {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+.table {
+  width: 100%;
+  margin-block: 1rem;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.table caption {
+  padding-bottom: 0.5rem;
+  color: var(--text);
+  font-weight: 500;
+  text-align: left;
+}
+
+.table :is(th, td) {
+  padding: 0.65rem 0.45rem;
+  border-bottom: 1px solid var(--line-2);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.table th {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.codeSample {
+  margin-block: 0.85rem;
+}
+
+.codeHeader {
+  min-height: 3rem;
+  padding-block: 0;
+  padding-inline: 0.85rem;
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+.codeSample pre {
+  padding: 0.85rem;
+  font-size: 0.825rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
