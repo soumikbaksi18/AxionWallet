@@ -25,3 +25,7 @@ Axion Wallet is a post-quantum smart account whose trading agent swaps directly 
 - Deployed test router addresses listed per network.
 - A reference testnet pool kept near market price.
 - A short "who is `sender`?" section in the hook documentation.
+
+## Review the integration
+
+The [submission checklist](backend/UNISWAP-SUBMISSION.md) links the initialization receipts for both pools, the legacy swap-and-pause demonstration, the public deployment manifest and the local Foundry commands. The direct unlock flow is in [AxionAccount](contracts/src/AxionAccount.sol#L270-L311).

@@ -239,6 +239,8 @@ The hook never reads ENS ([`AxionAgentHook.beforeSwap`](contracts/src/AxionAgent
 
 ## Uniswap integration: where to look
 
+For the award checklist and the receipts for each pool, see [Build with Uniswap submission](backend/UNISWAP-SUBMISSION.md).
+
 Axion uses Uniswap v4 in three ways: every trade is a direct `PoolManager` swap, a new hook prices each swap by the swapper's audited score, and slashed Auditor bonds are donated to the pool's LPs. No router or Uniswap API sits in between. Dependency: [`@uniswap/v4-core` 1.0.2](https://github.com/Uniswap/v4-core/tree/v1.0.2).
 
 **Uniswap v4-core (what we call).** Line numbers are [`v1.0.2`](https://github.com/Uniswap/v4-core/tree/v1.0.2).
