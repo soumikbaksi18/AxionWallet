@@ -65,7 +65,7 @@ export class VerifyService {
   ) {}
 
   async lookup(input: string) {
-    const { deployment: d, client } = this.chain.require();
+    const { deployment: d, client } = this.chain.requireRead();
     let name: string;
     try {
       name = normalize(input.trim().toLowerCase());
@@ -402,7 +402,7 @@ export class VerifyService {
   }
 
   private async account(address: Address) {
-    const { client } = this.chain.require();
+    const { client } = this.chain.requireRead();
     if (!(await isDeployed(client, address))) return null;
     const [ownerKey, node] = await Promise.all([
       client.readContract({

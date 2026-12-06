@@ -50,7 +50,12 @@ const MIGRATIONS = new URL('../drizzle', import.meta.url).pathname;
         mkdirSync(dirname(file), { recursive: true });
         const db = drizzle({ connection: { url: `file:${file}` } });
         await db.run(sql`PRAGMA foreign_keys = ON`);
-        await db.run(sql`PRAGMA journal_mode = WAL`);
+        const journalMode = config.get('DATABASE_JOURNAL_MODE', { infer: true });
+        await db.run(
+          journalMode === 'delete'
+            ? sql`PRAGMA journal_mode = DELETE`
+            : sql`PRAGMA journal_mode = WAL`,
+        );
         await migrate(db, { migrationsFolder: MIGRATIONS });
         return { db };
       },

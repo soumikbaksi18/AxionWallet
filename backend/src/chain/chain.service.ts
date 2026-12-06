@@ -103,7 +103,7 @@ export class ChainService implements OnApplicationBootstrap {
     this.deployment = settings.deployment;
     const rpc = config.get('RPC_URL', { infer: true });
     const key = config.get('RELAYER_PRIVATE_KEY', { infer: true });
-    if (!this.deployment || !rpc || !key) return;
+    if (!this.deployment || !rpc) return;
     this.viemChain = defineChain({
       id: this.deployment.chainId,
       name:
@@ -118,6 +118,7 @@ export class ChainService implements OnApplicationBootstrap {
       transport,
       pollingInterval: config.get('RPC_POLL_MS', { infer: true }),
     }) as PublicClient;
+    if (!key) return;
     this.account = privateKeyToAccount(key as Hex, { nonceManager });
     this.wallet = createWalletClient({
       account: this.account,
@@ -130,24 +131,37 @@ export class ChainService implements OnApplicationBootstrap {
     return !!this.wallet;
   }
 
+  get readEnabled(): boolean {
+    return !!this.public;
+  }
+
   get relayer(): Address | null {
     return this.account?.address ?? null;
   }
 
-  /** The deployment and clients, or a 503 when live trading is not configured. */
-  require(): { deployment: Deployment; client: PublicClient } {
-    if (!this.deployment || !this.public || !this.wallet) {
+  requireRead(): { deployment: Deployment; client: PublicClient } {
+    if (!this.deployment || !this.public) {
       throw new ServiceUnavailableException(
-        'Live trading is not configured on this server (deployment, RPC_URL, RELAYER_PRIVATE_KEY).',
+        'Chain reads are not configured on this server (deployment, RPC_URL).',
       );
     }
     return { deployment: this.deployment, client: this.public };
   }
 
+  /** The deployment and client for live transactions. */
+  require(): { deployment: Deployment; client: PublicClient } {
+    if (!this.wallet) {
+      throw new ServiceUnavailableException(
+        'Live trading is not configured on this server (deployment, RPC_URL, RELAYER_PRIVATE_KEY).',
+      );
+    }
+    return this.requireRead();
+  }
+
   async onApplicationBootstrap(): Promise<void> {
-    if (!this.enabled) {
+    if (!this.readEnabled) {
       this.logger.log(
-        'Chain: paper trading only (no deployment, RPC_URL or RELAYER_PRIVATE_KEY)',
+        'Chain: paper trading only (no deployment or RPC_URL)',
       );
       return;
     }
@@ -156,6 +170,12 @@ export class ChainService implements OnApplicationBootstrap {
       this.logger.error(
         `RPC chain id ${chainId} does not match the deployment's ${this.deployment!.chainId}`,
       );
+    }
+    if (!this.enabled) {
+      this.logger.log(
+        `Chain ${this.deployment!.chainId}: read-only (no relayer key)`,
+      );
+      return;
     }
     this.logger.log(
       `Chain ${this.deployment!.chainId}: relayer ${this.relayer}`,

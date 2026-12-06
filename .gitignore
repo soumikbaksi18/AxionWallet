@@ -7,6 +7,9 @@
 !/FEEDBACK.md
 !/LICENSE
 !/gasOptimisationPlans.md
+!/.github/
+!/.github/**
+!/.gitleaksignore
 !/frontend/
 !/backend/
 !/shared/
