@@ -54,7 +54,10 @@ export default function Landing() {
                 <Link href="/" aria-label="Axion home">
                   <AxionLogo />
                 </Link>
-                <nav className="segnav hidden lg:flex" aria-label="Primary">
+                <nav
+                  className="segnav hidden lg:flex lg:[&>a]:min-w-24 lg:[&>a]:gap-3 xl:[&>a]:min-w-[108px] xl:[&>a]:gap-[26px]"
+                  aria-label="Primary"
+                >
                   {NAV.map((n) => (
                     <Link key={n.label} href={n.href}>
                       {n.label}
@@ -68,8 +71,8 @@ export default function Landing() {
                 </nav>
                 <nav className="flex items-center gap-2 lg:hidden" aria-label="Primary">
                   <Link href="/docs" className="btn btn-dark min-h-11">Docs</Link>
-                  <Link href="/dashboard" className="btn btn-primary min-h-11">
-                    Launch app <Icon name="arrow-up-right" size={14} />
+                  <Link href="/dashboard" className="btn btn-primary min-h-11 gap-2">
+                    Launch app <Icon name="arrow-up-right" size={14} className="hidden min-[375px]:block" />
                   </Link>
                 </nav>
               </header>
