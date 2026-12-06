@@ -729,60 +729,104 @@ textarea.field {
 .no-scrollbar { scrollbar-width: none; }
 
 /* ---------- extension popup surface (375×600) ----------
-   Unlayered on purpose: these rules outrank the Tailwind utilities, and only apply when the
-   app runs inside the extension popup (<html class="surface-ext">). */
+   Unlayered on purpose: these rules outrank the Tailwind utilities. They only matter inside the
+   extension popup, where <html> has class "surface-ext" and the shell uses the ext-* / pop-* parts. */
 .ext-shell {
   display: flex;
   flex-direction: column;
   height: 100dvh;
   background:
-    radial-gradient(70% 30% at 90% 0%, rgba(36, 80, 255, 0.22), transparent 70%),
-    radial-gradient(60% 30% at 0% 100%, rgba(255, 61, 189, 0.1), transparent 70%),
+    radial-gradient(80% 34% at 100% 0%, rgba(36, 80, 255, 0.2), transparent 70%),
+    radial-gradient(70% 30% at 0% 100%, rgba(139, 92, 255, 0.1), transparent 70%),
     var(--ink);
+  animation: ext-pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 .ext-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  height: 56px;
+  height: 62px;
   flex: none;
   padding: 0 12px 0 14px;
   border-bottom: 1px solid var(--line);
-  background: rgba(4, 4, 10, 0.7);
-  backdrop-filter: blur(14px);
+  background: rgba(4, 4, 10, 0.72);
+  backdrop-filter: blur(16px);
+}
+.ext-head-title {
+  display: block;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: #fff;
+}
+.ext-head-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--mute);
 }
 .ext-icon-btn {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 4px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
   color: #d4d4de;
-  background: rgba(24, 24, 32, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  transition: background 0.2s, color 0.2s;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  transition: background 0.2s, color 0.2s, transform 0.15s;
 }
 .ext-icon-btn:hover {
-  background: rgba(34, 34, 46, 0.92);
+  background: rgba(255, 255, 255, 0.09);
   color: #fff;
+}
+.ext-icon-btn:active {
+  transform: scale(0.92);
 }
 .ext-main {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 18px 16px 24px;
-  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+  padding: 16px 16px 22px;
+  scrollbar-width: none;
+}
+.ext-main::-webkit-scrollbar {
+  display: none;
+}
+.ext-view {
+  animation: ext-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 .ext-tabs {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   flex: none;
-  height: 58px;
+  height: 62px;
+  padding: 7px 8px;
   border-top: 1px solid var(--line);
-  background: rgba(8, 8, 14, 0.92);
-  backdrop-filter: blur(14px);
+  background: rgba(8, 8, 14, 0.94);
+  backdrop-filter: blur(16px);
+}
+.ext-tab-pill {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 8px;
+  width: calc((100% - 16px) / 5);
+  border-radius: 12px;
+  background: rgba(36, 80, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(64, 105, 255, 0.35), 0 0 24px -6px rgba(36, 80, 255, 0.7);
+  transition: transform 0.32s cubic-bezier(0.3, 1.25, 0.5, 1), opacity 0.2s;
+  pointer-events: none;
 }
 .ext-tabs > a {
   position: relative;
@@ -790,27 +834,19 @@ textarea.field {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   font-size: 10.5px;
   color: var(--dim);
-  transition: color 0.2s;
+  transition: color 0.25s, transform 0.15s;
 }
 .ext-tabs > a:hover {
   color: #d4d4de;
 }
+.ext-tabs > a:active {
+  transform: scale(0.94);
+}
 .ext-tabs > a[aria-current="page"] {
   color: #fff;
-}
-.ext-tabs > a[aria-current="page"]::before {
-  content: "";
-  position: absolute;
-  top: -1px;
-  left: 28%;
-  right: 28%;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--spectrum);
-  box-shadow: 0 0 12px rgba(255, 61, 189, 0.6);
 }
 .ext-banner {
   position: sticky;
@@ -828,8 +864,285 @@ textarea.field {
   backdrop-filter: blur(14px);
 }
 
+/* popup building blocks */
+.pop-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pop-card {
+  position: relative;
+  border-radius: 16px;
+  border: 1px solid var(--line-2);
+  background: linear-gradient(180deg, rgba(24, 24, 34, 0.88), rgba(10, 10, 16, 0.92));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  padding: 14px;
+}
+.pop-card-flat {
+  padding: 4px;
+}
+.pop-balance {
+  overflow: hidden;
+  padding: 16px;
+  border-color: rgba(64, 105, 255, 0.32);
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(36, 80, 255, 0.38), transparent 60%),
+    radial-gradient(90% 80% at 0% 120%, rgba(255, 61, 189, 0.14), transparent 60%),
+    linear-gradient(180deg, #121426, #0a0a14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 24px 50px -28px rgba(36, 80, 255, 0.9);
+}
+.pop-balance::before {
+  content: "";
+  position: absolute;
+  inset: 0 18% auto;
+  height: 1px;
+  background: var(--spectrum);
+  opacity: 0.85;
+}
+.pop-label {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.pop-amount {
+  margin-top: 8px;
+  font-size: 38px;
+  line-height: 1.05;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+.pop-amount .cents {
+  color: rgba(255, 255, 255, 0.38);
+}
+.pop-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin-top: 14px;
+  padding: 9px 10px 9px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.32);
+  text-align: left;
+  transition: background 0.2s, border-color 0.2s, transform 0.15s;
+}
+.pop-account:hover {
+  background: rgba(0, 0, 0, 0.45);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.pop-account:active,
+.pop-tile:active,
+.pop-btn:active,
+.pop-row:active {
+  transform: scale(0.975);
+}
+.pop-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.pop-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 74px;
+  border-radius: 14px;
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 11px;
+  color: #e6e6ee;
+  transition: background 0.2s, border-color 0.2s, transform 0.15s;
+}
+.pop-tile:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.pop-tile:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.pop-tile-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+.pop-tile.is-primary .pop-tile-icon {
+  background: var(--blue);
+  box-shadow: 0 0 22px -2px rgba(36, 80, 255, 0.9);
+}
+.pop-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  width: 100%;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #fff;
+  background: var(--blue);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 12px 30px -14px rgba(36, 80, 255, 1);
+  transition: background 0.2s, box-shadow 0.25s, transform 0.15s, opacity 0.2s;
+}
+.pop-btn:hover:not(:disabled) {
+  background: var(--blue-hi);
+}
+.pop-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.pop-btn-ghost {
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: #e6e6ee;
+}
+.pop-btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+.pop-btn-danger {
+  background: rgba(255, 90, 131, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 90, 131, 0.35);
+  color: #ff8aa6;
+}
+.pop-btn-danger:hover:not(:disabled) {
+  background: rgba(255, 90, 131, 0.18);
+}
+.pop-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 2px 0;
+}
+.pop-section-head a,
+.pop-section-head button {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.5);
+  transition: color 0.2s;
+}
+.pop-section-head a:hover,
+.pop-section-head button:hover {
+  color: #fff;
+}
+.pop-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 10px;
+  border-radius: 12px;
+  text-align: left;
+  transition: background 0.2s, transform 0.15s;
+}
+.pop-row:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+.pop-row + .pop-row {
+  margin-top: 1px;
+}
+.pop-dot-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+.pop-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -16px;
+  padding: 0 16px;
+}
+.pop-chips::-webkit-scrollbar {
+  display: none;
+}
+.pop-chips > * {
+  flex: none;
+}
+.pop-skeleton {
+  display: inline-block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05)) 0 0 / 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+  color: transparent;
+}
+.pop-stat {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.02);
+  padding: 10px 11px;
+}
+.pop-stat p:last-child {
+  margin-top: 4px;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+.pop-orb {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 28%, #2a47b8 0%, #0e1c5c 45%, #050a26 80%);
+  box-shadow: 0 0 30px 4px rgba(36, 80, 255, 0.55), inset 0 8px 18px rgba(150, 180, 255, 0.45), inset 0 -12px 24px rgba(0, 0, 0, 0.6);
+  animation: float 6s ease-in-out infinite;
+}
+.pop-orb.is-paused,
+.pop-orb.is-draft {
+  filter: saturate(0.25) brightness(0.75);
+}
+.pop-orb.is-revoked {
+  filter: grayscale(1) brightness(0.45);
+}
+.pop-orb.is-busy {
+  box-shadow: 0 0 36px 8px rgba(255, 61, 189, 0.55), inset 0 8px 18px rgba(255, 180, 230, 0.45), inset 0 -12px 24px rgba(0, 0, 0, 0.6);
+}
+
+/* Development only: Next's dev badge would sit on the Home tab. Errors still show in a normal tab. */
+.surface-ext nextjs-portal {
+  display: none;
+}
+/* Desktop page heroes repeat what the popup header already says. */
+.surface-ext .desk-only {
+  display: none;
+}
+.surface-ext .desk-only + * {
+  margin-top: 0;
+}
+/* Reused pages pick up the popup's softer controls. */
+.surface-ext .ext-main .btn {
+  border-radius: 12px;
+}
+.surface-ext .ext-main .btn-lg {
+  border-radius: 999px;
+}
+.surface-ext .ext-main .field {
+  border-radius: 12px;
+}
+.surface-ext .ext-main input.bg-transparent:focus-visible {
+  outline: none;
+}
 .surface-ext .display {
   font-size: clamp(30px, 10.5vw, 44px);
+}
+.surface-ext .ext-main .panel {
+  border-radius: 16px;
 }
 .surface-ext .ext-main .panel-head {
   padding: 12px 14px;
@@ -840,4 +1153,17 @@ textarea.field {
 /* In the full app the price tape sticks to the bottom of the window; in the popup it would cover the page. */
 .surface-ext .agent-tape {
   position: static;
+}
+
+@keyframes ext-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+@keyframes ext-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }

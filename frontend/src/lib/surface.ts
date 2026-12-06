@@ -54,7 +54,7 @@ export function useExtensionSurface(): boolean {
 }
 
 /** App routes that run inside the popup frame. Any other internal link opens in a tab. */
-export const POPUP_ROUTES = ["/popup", "/dashboard", "/agent", "/activity", "/swap", "/settings", "/create"] as const;
+export const POPUP_ROUTES = ["/popup", "/dashboard", "/agent", "/activity", "/swap", "/settings", "/receive", "/create"] as const;
 
 export function staysInPopup(href: string): boolean {
   const path = href.split(/[?#]/)[0];

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { FeedDetail, FeedRow } from "@/components/app/feed";
+import { PopupHome } from "@/components/popup/home";
 import { Orbit } from "@/components/fx/orbit";
 import { CopyButton, Meter } from "@/components/ui/bits";
 import { Icon } from "@/components/ui/icon";
@@ -10,9 +11,14 @@ import { api } from "@/lib/api";
 import { useApi, useMergedDecisions } from "@/lib/hooks";
 import { short } from "@/lib/pq";
 import { usd, useAxion } from "@/lib/store";
+import { useExtensionSurface } from "@/lib/surface";
 import type { AccountInfo, Agent, AgentDetail, ChainConfig, Decision } from "@/lib/types";
 
 export default function Dashboard() {
+  return useExtensionSurface() ? <PopupHome /> : <DashboardDesk />;
+}
+
+function DashboardDesk() {
   const wallet = useAxion((s) => s.wallet)!;
   const setWallet = useAxion((s) => s.setWallet);
   const chain = useApi<ChainConfig>("/chain", { pub: true });

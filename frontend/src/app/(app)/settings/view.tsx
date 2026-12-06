@@ -41,7 +41,7 @@ export default function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-[980px]">
-      <div className="rise">
+      <div className="desk-only rise">
         <p className="eyebrow">Settings</p>
         <h1 className="display mt-4 text-[clamp(38px,4.6vw,64px)]">
           Keys, <span className="serif">and nothing else.</span>
