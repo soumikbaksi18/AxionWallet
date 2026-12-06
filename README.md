@@ -1,6 +1,6 @@
 # Axion Wallet
 
-**An AI trading wallet where no elliptic-curve key can move funds or change an agent's permissions.**
+**Post-quantum AI trading wallet. No ECDSA. Permissions in ENSv2. Trades on Uniswap v4.**
 
 Axion Wallet is a smart-contract wallet on Ethereum that you control with a post-quantum signature, and that can hand a trading agent a strictly limited budget. The owner signs with SLH-DSA (NIST FIPS 205). The agent's permissions live in its ENSv2 name. Every trade goes through Uniswap v4. A bonded, challengeable Auditor grades how the agent performs.
 
@@ -8,8 +8,21 @@ Axion Wallet is a smart-contract wallet on Ethereum that you control with a post
 
 Built for ETHGlobal Agentic Markets.
 
+## Live demo
+
+| | Link |
+|---|---|
+| App | https://axion-wallet.vercel.app |
+| Verifier, agent with identity records | [trader.test.axion.eth](https://axion-wallet.vercel.app/verify?name=trader.test.axion.eth): signed account consent, ERC-8004 entry #12066 verified both ways, payment preference |
+| Verifier, agent with a final score | [trader.trader-o4rkua.axion.eth](https://axion-wallet.vercel.app/verify?name=trader.trader-o4rkua.axion.eth): fair tier, pays 0.15% per swap |
+| Verifier, an account and its agents | [test.axion.eth](https://axion-wallet.vercel.app/verify?name=test.axion.eth) |
+| API | https://axionwallet-demo-api.azurewebsites.net, e.g. [`/verify/trader.test.axion.eth`](https://axionwallet-demo-api.azurewebsites.net/verify/trader.test.axion.eth) |
+
+The verifier needs no sign-in and reads Sepolia at request time. The hosted API runs without a relayer key, so it serves the verifier and paper trading only; live trading on Sepolia needs a backend run with `RPC_URL` and `RELAYER_PRIVATE_KEY` (see [SEPOLIA.md](SEPOLIA.md)).
+
 ## Contents
 
+- [Live demo](#live-demo)
 - [Why it exists](#why-it-exists)
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
@@ -22,6 +35,7 @@ Built for ETHGlobal Agentic Markets.
 - [Repository layout](#repository-layout)
 - [Run it locally](#run-it-locally)
 - [Status](#status)
+- [AI disclosure](#ai-disclosure)
 - [Credits](#credits)
 
 ## Why it exists
@@ -82,15 +96,18 @@ The same name is how others find, check and pay the agent. Going live also write
 |---|---|---|
 | Address | Paying the agent's name pays the account it trades from | ENSIP-1 |
 | `description`, `agent-context`, `agent-endpoint[web]` | What the agent is and where its public page is | ENSIP-26 |
+| `agent-endpoint[mcp]`, `agent-endpoint[a2a]` | Its MCP server and its A2A Agent Card, for other agents | ENSIP-26 |
 | `agent-registration[<registry>][<id>]` | Confirms the agent's entry in the ERC-8004 Identity Registry | ENSIP-25 |
 | `accounts[<chain>]` and its proof | The account the agent operates, with that account's signed consent | ENSIP-28 |
 | `payment-preference` | The asset and chain it prefers to be paid in (USDC) | ENSIP-31 |
 
 - **Consent without an ECDSA key.** An Axion account consents through ERC-1271: the owner signs the ENSIP-28 message with SLH-DSA, and the verifier page asks the account itself whether that signature is valid.
 - **Registry link, checked both ways.** The relayer registers the agent in ERC-8004 and hands the entry to the account, because the registry mints with a safe transfer that an account cannot receive. The name then confirms the entry, and the verifier page checks that the entry names the agent back.
-- **Fleet.** An account can run several agents (`trader`, `trader-2`, …). Looking up the account's own name on the verifier page lists them with status, model and score.
+- **Other agents can ask it.** Each agent has an MCP server (`POST /agents/<name>/mcp`, tools `get_identity`, `get_mandate`, `get_status`, `get_score`) and an A2A agent (Agent Card at `/agents/<name>/.well-known/agent-card.json`, `SendMessage` at `/agents/<name>/a2a`). Both are read-only and read the chain on every request, so they say what the wallet enforces, not what the agent claims. Going live publishes both URLs in ENS and lists them as `MCP` and `A2A` services in the ERC-8004 registration file ([agent-protocols.controller.ts](backend/src/chain/agent-protocols.controller.ts)). An agent that went live earlier gets them with one signed edit ("Publish its MCP and A2A endpoints" on the agent page).
+- **Fleet as a subtree.** An account runs several agents as subnames of its own name (`trader`, `trader-2`, …). The verifier page lists them under the account's name, ranked: final score tier first, revoked agents last. The agent page ranks your fleet by score and then by return, and **Prune and regrow** retires the weakest and spawns a new paper agent with the best one's settings.
+- **Burning a subname revokes instantly.** "Kill + burn name" signs one batch: `axion.status = revoked`, the agent's key wiped, then the subname given to the zero address. The account checks that it owns the agent's name before every agent action, so the next trade or report reverts with `UnknownAgent`, and reclaiming the name later cannot bring the old key back ([burnAgentCalls](shared/src/records.ts), tested in [AxionAccount.t.sol](contracts/test/AxionAccount.t.sol)).
 
-These records are written for agents taken live from now on; the demo agent below was created before them and does not carry them. Axion has no MCP or A2A endpoint to publish, and per-record write rights are enforced by `AxionResolver`, not by ENSv2's Enhanced Access Control.
+`trader.test.axion.eth` carries the ENSIP-25, 26, 28 and 31 records on Sepolia, and ENS's Universal Resolver returns its address, `description` and `agent-context`.
 
 ### 4. Uniswap v4 for every trade
 
@@ -110,7 +127,7 @@ An Auditor scores each agent from its real on-chain trades: profit and loss, max
 
 The Auditor posts that text to `ScoreBond` with a 25 USDC bond. For one hour anyone can re-run the scorer and challenge with a matching bond; the verifier page does the re-run in your browser, from a public RPC and not from Axion's server. A committee of five Axion accounts then votes, three deciding. A wrong score is slashed: 70% of the bond goes to the challenger and 30% is donated to the pool's liquidity providers through `PoolManager.donate`, and that Auditor can never post again. A challenge that fails costs the challenger their bond.
 
-A score nobody disproves becomes final. It is written to the agent's `axion.score` record in ENS and sets the fee tier the Uniswap hook charges. An Auditor can be any Axion account except the agent's own, so no agent grades itself. `ScoreBond` can also answer an ERC-8004 validation request when a score is finalized; that call is built and tested against a stand-in registry, not yet against the live one.
+A score nobody disproves becomes final. It is written to the agent's `axion.score` record in ENS and sets the fee tier the Uniswap hook charges. An Auditor can be any Axion account except the agent's own, so no agent grades itself. `ScoreBond` can also answer an ERC-8004 validation request when a score is finalized.
 
 **The wallet limits the agent, ENS identifies it, the Auditor grades it, and the market prices it.**
 
@@ -336,6 +353,25 @@ One run of the full path, made by `backend/scripts/sepolia-flow.ts` on 6 Decembe
 
 ENS's Universal Resolver on Sepolia returns `paused` for the `axion.status` text record of `trader.demo-mlntsp.axion.eth`, answered by `AxionResolver`.
 
+### Score run on Sepolia
+
+One run of the Phase 6 path, made by `backend/scripts/score-flow.ts` on 6 December 2026. Every actor (agent, Auditor, challenger, five committee members) is an Axion account with its own SLH-DSA key; the relayer only pays gas. The fee column is the `fee` field of Uniswap's own `Swap` event.
+
+| # | Step | Transaction | Swap fee |
+|---|---|---|---|
+| 1 | Agent `trader.trader-o4rkua.axion.eth` goes live with the hooked pool in its mandate | [`0xe7e31623…849b6b`](https://sepolia.etherscan.io/tx/0xe7e31623aa782fd5b712fecaa6f19d089fbc7342e9532e98fabfb22d73849b6b) |  |
+| 2 | Agent trade before any score: the hook charges **0.30%** | [`0xc974f9d7…a49dc9`](https://sepolia.etherscan.io/tx/0xc974f9d725f39835663f9f535cdff3d07257105c7cc9c2883ecf378ae4a49dc9) | `fee` 3000 |
+| 3 | An Auditor posts a deliberately wrong score (#1: tier high, P&L +25) with a 25 USDC bond | [`0xcedbd9a6…7d89f3`](https://sepolia.etherscan.io/tx/0xcedbd9a6cc78aaf6d0e9d3c08f1c565b544e35eaf131e8514b8d40dc8a7d89f3) |  |
+| 4 | A challenger re-runs the scorer (tier low, P&L 0) and challenges with a matching bond | [`0xdc12c742…b7d19a`](https://sepolia.etherscan.io/tx/0xdc12c742320a7c2ddabe47916a40010d8c3d94973b080144eae7d02b1bb7d19a) |  |
+| 5 | Committee votes "wrong" (1 and 2 of 3) | [`0xbfb944f6…c2a8fd`](https://sepolia.etherscan.io/tx/0xbfb944f6ea73cff4dff4a641879c4d89fb55a41414eb95d8a25c7b5eabc2a8fd), [`0x53623acb…963e0a`](https://sepolia.etherscan.io/tx/0x53623acbd476cf37a8ce9f20154c000b9392025faf5b6128119a71acf2963e0a) |  |
+| 6 | Third vote: the Auditor is slashed, 17.5 USDC to the challenger and 7.5 USDC donated to the pool's LPs through `PoolManager.donate` | [`0x99d6b170…e45d25`](https://sepolia.etherscan.io/tx/0x99d6b170c78c7debf113534ed6a571730454c277f83473c156f3328c5be45d25) |  |
+| 7 | Agent trade after the slash: still **0.30%** | [`0xb58fc30a…19c3d3`](https://sepolia.etherscan.io/tx/0xb58fc30abcea51f115f7e37f083ffed74ad9d3859a1465b61faf71a4ff19c3d3) | `fee` 3000 |
+| 8 | Another Axion account posts the honest score (#2: tier fair) | [`0xfbe6fb0f…a3c288`](https://sepolia.etherscan.io/tx/0xfbe6fb0f43cff937fdaf0d1d8c67d2f8cb3ab829cd3292b7ce9ff5727da3c288) |  |
+| 9 | No challenge in the hour: finalized, bond returned, written to `axion.score` in ENS | [`0x9f60d797…f78263`](https://sepolia.etherscan.io/tx/0x9f60d79742ab90993f9de071d4a13c090d10cb9426ed5b7947ed1906cef78263) |  |
+| 10 | Agent trade with a final score: the hook charges **0.15%** | [`0x3c15f0c4…7e9e4b`](https://sepolia.etherscan.io/tx/0x3c15f0c42222042a6d00d90b936ef3d4505e6903ce0f4172e340f241f17e9e4b) | `fee` 1500 |
+
+ENS's Universal Resolver on Sepolia returns the final score payload for the `axion.score` text record of `trader.trader-o4rkua.axion.eth`.
+
 ## Repository layout
 
 | Folder | What is in it |
@@ -409,10 +445,21 @@ The GitHub Actions pipeline builds and verifies release packages for Azure App S
 | SLH-DSA verifier, account, factory, registry, ENS resolver, policy | Done and [deployed on Sepolia](#sepolia-deployment) |
 | Agent: strategies, backtests, LLM planner, risk gate, paper and live trading | Done |
 | Frontend: wallet, dashboard, agent setup, live feed | Done |
-| Public verifier page | Done: reads the registry, resolver and account on-chain |
-| Scorer, ScoreBond and AxionAgentHook | [Deployed on Sepolia](#sepolia-deployment). The full post, challenge, slash and finalize path is tested on a fork of Sepolia; it has not been run on Sepolia itself yet, so no score is posted there |
-| Agent identity records (ENSIP-25, 26, 28, 31), ERC-8004 registration, fleet view | Built and tested on a local chain; the ERC-8004 step is checked on a fork of Sepolia. No agent on Sepolia carries these records yet |
-| Verifier page: score panel, in-browser re-run, Challenge | Built. The panel is checked against a fork; the re-run and Challenge buttons have not been clicked in a browser yet |
+| Public verifier page | Done and [hosted](#live-demo): reads the registry, resolver and account on-chain |
+| Scorer, ScoreBond and AxionAgentHook | [Deployed on Sepolia](#sepolia-deployment), and the full post, challenge, slash, finalize and lower-fee path [has run there](#score-run-on-sepolia) |
+| Agent identity records (ENSIP-25, 26, 28, 31), ERC-8004 registration, fleet view | Live on Sepolia: `trader.test.axion.eth` carries the identity records and is ERC-8004 agent #12066, owned by its Axion account `0x6946…E280`. The fleet view lists `trader.test.axion.eth` under `test.axion.eth` on the hosted verifier |
+| MCP and A2A endpoints, fleet ranking, prune and regrow, burning a subname | Built and tested: Foundry, shared and backend tests, and the MCP and A2A endpoints answer for `trader.trader-o4rkua.axion.eth` from Sepolia |
+| Verifier page: score panel, in-browser re-run, Challenge | Live on the hosted verifier: it shows `trader.trader-o4rkua.axion.eth`'s final score |
+
+## AI disclosure
+
+The core architecture, the smart contracts, the Uniswap v4 pool and hook integration, and the cryptographic integration (SLH-DSA signing and the on-chain verification wiring) were designed and written by us. AI assistants (Claude Code) helped with the ENS agent identity records, the public verifier's checks, tests, deployment runs, infrastructure and documentation.
+
+We did not write new cryptography: the on-chain SLH-DSA verifier builds on the gas-optimized verifier from Quantum Smart Wallet, and signing uses `@noble/post-quantum`.
+
+At runtime, the trading agent uses an LLM only to choose among six rule-based strategies. It never writes a transaction: code builds the intent, and the contract decides whether it is allowed.
+
+We believe security-critical code deserves human design and review, while AI helps accelerate everything around it.
 
 ## Credits
 

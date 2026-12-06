@@ -15,6 +15,7 @@ import { useApi, useSigner } from "@/lib/hooks";
 import { short } from "@/lib/pq";
 import { useSession } from "@/lib/session";
 import { useAxion } from "@/lib/store";
+import { FleetPanel } from "./fleet";
 import type {
   AccountInfo,
   Agent,
@@ -317,6 +318,8 @@ export default function AgentPage() {
                 onPause={() => change("Pausing…", { status: "paused" })}
                 onResume={() => change("Resuming…", { status: "active" })}
                 onKill={() => change("Killing…", { status: "revoked" })}
+                onBurn={() => change("Burning the name…", { status: "revoked", burn: true })}
+                onEndpoints={() => change("Publishing endpoints…", { endpoints: true })}
                 onEdit={() => setEditing(true)}
                 onProbe={() =>
                   act("Sending a $5 test trade…", async () => {
@@ -348,6 +351,19 @@ export default function AgentPage() {
               {agent.plan ? <PlanPanel agent={agent} /> : null}
             </>
           ) : null}
+
+          <FleetPanel
+            agents={agents}
+            ownerName={info.data?.ensName ?? null}
+            signCtx={signCtx}
+            busy={!!busy}
+            act={act}
+            onSelect={(id) => {
+              setSelectedId(id);
+              setEditing(false);
+            }}
+            onSpawned={(a) => setSelectedId(a.id)}
+          />
         </aside>
       </div>
 
@@ -393,6 +409,8 @@ function Actions(p: {
   onKill: () => void;
   onEdit: () => void;
   onProbe: () => void;
+  onBurn: () => void;
+  onEndpoints: () => void;
 }) {
   const { agent: a, busy } = p;
   if (busy) return <p className="shimmer text-[14px]">{busy}</p>;
@@ -446,9 +464,21 @@ function Actions(p: {
           Edit mandate <Icon name="sliders" size={14} className="text-white/50" />
         </button>
         {p.confirmKill ? (
-          <button type="button" className="btn btn-danger btn-lg w-[190px]" onClick={p.onKill}>
-            Confirm kill <Icon name="x" size={14} />
-          </button>
+          <>
+            <button type="button" className="btn btn-danger btn-lg w-[170px]" onClick={p.onKill}>
+              Confirm kill <Icon name="x" size={14} />
+            </button>
+            {live ? (
+              <button
+                type="button"
+                className="btn btn-danger btn-lg w-[170px]"
+                onClick={p.onBurn}
+                title="Also burn the agent's subname: its key is wiped and the name given to nobody, so it can never sign again."
+              >
+                Kill + burn name <Icon name="power" size={14} />
+              </button>
+            ) : null}
+          </>
         ) : (
           <button type="button" className="btn btn-dark btn-lg w-[170px]" onClick={() => p.setConfirmKill(true)}>
             Kill {live ? "(revoke)" : ""} <Icon name="power" size={14} className="text-white/50" />
@@ -457,7 +487,12 @@ function Actions(p: {
       </div>
       {a.plan && !live && p.liveHint ? <p className="text-[12px] text-white/40">Live trading: {p.liveHint.toLowerCase()}.</p> : null}
       {live ? (
-        <p className="text-[12px] text-white/40">Every change to a live agent is an ENS record you sign; the contract reads it on every trade.</p>
+        <p className="text-[12px] text-white/40">
+          Every change to a live agent is an ENS record you sign; the contract reads it on every trade.{" "}
+          <button type="button" className="text-white/60 underline decoration-white/20 underline-offset-4 hover:text-white" onClick={p.onEndpoints}>
+            Publish its MCP and A2A endpoints
+          </button>
+        </p>
       ) : null}
     </div>
   );

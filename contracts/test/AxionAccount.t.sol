@@ -313,6 +313,46 @@ contract AxionAccountTest is AxionFixture {
         account.report(agentNode, "still here", false, 0, sig);
     }
 
+    /// @dev The batch `burnAgentCalls` in @axion/shared builds: revoke, wipe the key, then give
+    /// the subname to the zero address.
+    function _burnAgent() internal {
+        Call[] memory calls = new Call[](3);
+        calls[0] = Call(address(resolver), 0, abi.encodeCall(resolver.setText, (agentNode, AxionKeys.STATUS, "revoked")));
+        calls[1] = Call(address(resolver), 0, abi.encodeCall(resolver.setData, (agentNode, AxionKeys.PQ_KEY, "")));
+        calls[2] = Call(address(ens), 0, abi.encodeCall(ens.setSubnodeOwner, (aliceNode, keccak256("trader"), address(0))));
+        ownerCalls(calls);
+    }
+
+    function test_burnedAgentCannotTradeOrReport() public {
+        _burnAgent();
+        assertEq(ens.owner(agentNode), address(0));
+        assertEq(resolver.data(agentNode, AxionKeys.PQ_KEY).length, 0, "a burned name serves no key");
+
+        Intent memory i = buyIntent(5);
+        bytes memory sig = sign(agent, i);
+        vm.expectRevert(abi.encodeWithSelector(AxionAccount.UnknownAgent.selector, agentNode));
+        account.execute(i, key, sig);
+
+        bytes32 d = account.reportDigest(agentNode, "still here", false, 0);
+        bytes memory reportSig = pqSign(agent, "intent", abi.encodePacked(d));
+        vm.expectRevert(abi.encodeWithSelector(AxionAccount.UnknownAgent.selector, agentNode));
+        account.report(agentNode, "still here", false, 0, reportSig);
+    }
+
+    function test_reclaimingABurnedNameDoesNotRestoreTheAgent() public {
+        _burnAgent();
+        // The owner takes the label back: the records it wrote before the burn are served again,
+        // and they say revoked with no key.
+        ownerCall(address(ens), abi.encodeCall(ens.setSubnodeOwner, (aliceNode, keccak256("trader"), address(account))));
+        assertEq(ens.owner(agentNode), address(account));
+        assertEq(resolver.text(agentNode, AxionKeys.STATUS), "revoked");
+
+        Intent memory i = buyIntent(5);
+        bytes memory sig = sign(agent, i);
+        vm.expectRevert(abi.encodeWithSelector(AxionAccount.UnknownAgent.selector, agentNode));
+        account.execute(i, key, sig);
+    }
+
     function test_agentCannotWriteRecordsDirectly() public {
         vm.expectRevert();
         resolver.setText(agentNode, AxionKeys.STATUS, "active");

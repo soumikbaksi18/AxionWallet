@@ -43,6 +43,17 @@ export const envSchema = z
 
     /** Host of the web app, shown in the sign-in message the owner signs. */
     AUTH_DOMAIN: z.string().default('localhost:3000'),
+    /**
+     * The public web app agents link to in `agent-endpoint[web]`, e.g. https://axion-wallet.vercel.app.
+     * Unset: https://AUTH_DOMAIN, unless that is a local host, which is not published.
+     */
+    PUBLIC_WEB_URL: optional(),
+    /**
+     * This API's public URL, e.g. https://axionwallet-demo-api.azurewebsites.net. Agents publish
+     * their MCP server and A2A Agent Card under it (agent-endpoint[mcp] and [a2a]). Unset or
+     * local: those records are not written.
+     */
+    PUBLIC_API_URL: optional(),
     CHAIN_ID: z.coerce.number().int().default(11_155_111),
     /** From contracts/script/Deploy.s.sol. Until then accounts get placeholder addresses. */
     FACTORY_ADDRESS: address('0x0000000000000000000000000000000000000f00'),

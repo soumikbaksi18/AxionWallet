@@ -14,7 +14,7 @@ import {
   ownerCallsDigest,
   resolverAbi,
 } from "@axion/shared";
-import { type Address, decodeFunctionData, formatUnits, type Hex, isAddressEqual, keccak256, stringToBytes } from "viem";
+import { type Address, decodeFunctionData, formatUnits, type Hex, isAddressEqual, keccak256, stringToBytes, zeroAddress } from "viem";
 import { signer } from "./signer";
 import type { ChainConfig, PreparedBatch } from "./types";
 
@@ -40,6 +40,14 @@ export function readAgentBatch(
     if (c.value !== 0n) throw new Error("A call sends ETH");
     if (isAddressEqual(c.target, d.ens)) {
       const f = decodeFunctionData({ abi: ensRegistryAbi, data: c.data });
+      if (f.functionName === "setSubnodeOwner") {
+        // Burning the agent's own name: only to the zero address, never to someone else.
+        const [parent, labelHash, owner] = f.args as [Hex, Hex, Address];
+        if (parent !== parentNode || labelHash !== keccak256(stringToBytes(ctx.agentLabel))) throw new Error("The batch burns another name");
+        if (!isAddressEqual(owner, zeroAddress)) throw new Error("The batch would give the agent's name to someone else");
+        lines.push({ record: "name", value: `${ctx.agentLabel}.${ctx.ownerName} burned: given to nobody, so the agent can never sign again` });
+        continue;
+      }
       if (f.functionName !== "setSubnodeRecord") throw new Error(`Unexpected registry call ${f.functionName}`);
       const [parent, labelHash, owner, resolver] = f.args as [Hex, Hex, Address, Address, bigint];
       if (parent !== parentNode || labelHash !== keccak256(stringToBytes(ctx.agentLabel))) throw new Error("The batch creates another name");
@@ -87,7 +95,7 @@ function describeData(key: string, value: Hex, ctx: { chain: ChainConfig; accoun
     const usd = (v: bigint) => `$${Number(formatUnits(v, 6)).toLocaleString()}`;
     return `${usd(m.dailyCap)}/day · ${usd(m.allocationCap)} allocation · ${m.maxSlippageBps / 100}% slippage · ${m.maxActionsPerHour}/h · until ${new Date(Number(m.expiresAt) * 1000).toLocaleDateString()}`;
   }
-  if (key === "axion.pqkey") return `${value.slice(0, 14)}…${value.slice(-8)}`;
+  if (key === "axion.pqkey") return value === "0x" ? "wiped: no agent key" : `${value.slice(0, 14)}…${value.slice(-8)}`;
   return value.length > 40 ? `${value.slice(0, 40)}…` : value;
 }
 

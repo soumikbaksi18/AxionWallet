@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AxionLogo } from "@/components/brand/axion-mark";
 import { LightField } from "@/components/fx/light-field";
+import { ScoreFlow } from "./score-flow";
 
 /**
  * The pitch deck, at /slide. Arrow keys, space or a click on either side of the screen move
@@ -273,6 +274,20 @@ const SLIDES: Slide[] = [
           <Link href="/create" className="btn btn-primary btn-lg">
             Start the demo
           </Link>
+        </div>
+      </>
+    ),
+  },
+  {
+    label: "Auditor",
+    body: (
+      <>
+        <p className="eyebrow">The Auditor, on Sepolia</p>
+        <h2 className="display mt-4 text-[clamp(28px,3.6vw,52px)] text-balance">
+          A wrong score costs the bond. <span className="serif italic text-white/55">An honest one lowers the fee.</span>
+        </h2>
+        <div className="mt-6">
+          <ScoreFlow />
         </div>
       </>
     ),
