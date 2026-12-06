@@ -1,0 +1,37 @@
+{
+  "name": "@axion/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Axion protocol: intent and mandate encoding, policy rules, ENS records and SLH-DSA-SHA2-128s signing. Shared by the contracts, backend and frontend.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.4.0",
+    "@noble/post-quantum": "^0.7.1",
+    "@scure/bip39": "^2.4.0",
+    "viem": "^2.58.10"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.12"
+  }
+}
