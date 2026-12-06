@@ -1,5 +1,7 @@
 # Axion Wallet
 
+![Axion Wallet: your agent trades, you hold the rules. Signed with SLH-DSA, limits in its ENSv2 name, every trade through Uniswap v4](.github/assets/00-cover.jpg)
+
 **Post-quantum AI trading wallet. No ECDSA. Permissions in ENSv2. Trades on Uniswap v4.**
 
 Axion Wallet is a smart-contract wallet on Ethereum that you control with a post-quantum signature, and that can hand a trading agent a strictly limited budget. The owner signs with SLH-DSA (NIST FIPS 205). The agent's permissions live in its ENSv2 name. Every trade goes through Uniswap v4. A bonded, challengeable Auditor grades how the agent performs.
@@ -19,6 +21,8 @@ Built for ETHGlobal Agentic Markets. [Read the web documentation](https://axion-
 | API | https://axionwallet-demo-api.azurewebsites.net, e.g. [`/verify/trader.test.axion.eth`](https://axionwallet-demo-api.azurewebsites.net/verify/trader.test.axion.eth) |
 
 The verifier needs no sign-in and reads Sepolia at request time. The hosted API runs without a relayer key, so it serves the verifier and paper trading only; live trading on Sepolia needs a backend run with `RPC_URL` and `RELAYER_PRIVATE_KEY` (see [SEPOLIA.md](SEPOLIA.md)).
+
+![The public verifier reads an agent's ENS name on Sepolia: key, mandate, audited score and every trade. The same wallet runs as a browser extension](.github/assets/06-verify.jpg)
 
 ## Contents
 
@@ -50,11 +54,15 @@ Axion Wallet removes both dependencies. There is no elliptic-curve key that can 
 
 ## What it does
 
+![Sign, delegate, prove: the key is a hash tree, the agent's limits live in ENS, and its track record carries a bond](.github/assets/02-three-moves.jpg)
+
 ### 1. A post-quantum wallet
 
 The owner's key is SLH-DSA-SHA2-128s, generated and used in the browser. It comes from a 24-word phrase, stays inside a Web Worker, and is stored encrypted with your password. The smart account has no ECDSA owner, no admin key and no upgrade key. Its address is derived from the post-quantum public key, so you know it before the account is deployed.
 
 SLH-DSA is the most conservative NIST signature scheme: its security rests only on hash functions, with no curve or lattice assumption.
+
+![No curve, no hot key: the owner signs with SLH-DSA in the browser, and the account has no ECDSA owner, admin or upgrade key](.github/assets/01-wallet.jpg)
 
 ### 2. An agent you switch on
 
@@ -130,11 +138,17 @@ The Auditor posts that text to `ScoreBond` with a 25 USDC bond. For one hour any
 
 A score nobody disproves becomes final. It is written to the agent's `axion.score` record in ENS and sets the fee tier the Uniswap hook charges. An Auditor can be any Axion account except the agent's own, so no agent grades itself. `ScoreBond` can also answer an ERC-8004 validation request when a score is finalized.
 
+![The Auditor on Sepolia: a false score is challenged and slashed, an honest score is finalized, and the agent's Uniswap fee drops from 0.30% to 0.15%](.github/assets/05-auditor.jpg)
+
+Every step above is a Sepolia transaction, listed in [Score run on Sepolia](#score-run-on-sepolia).
+
 **The wallet limits the agent, ENS identifies it, the Auditor grades it, and the market prices it.**
 
 ## How it works
 
 Three parties sign or submit. Only the smart account decides.
+
+![Only the account decides: owner and agent sign, the relayer pays gas, and the account reads ENS, checks the policy, then swaps on Uniswap v4](.github/assets/04-how-it-works.jpg)
 
 ```mermaid
 flowchart LR
@@ -172,6 +186,8 @@ A bad signature or wrong nonce reverts. Any policy failure emits a `Rejected(cod
 Every intent also carries a `rationaleHash`, so the feed can prove what the agent said when it made the trade.
 
 ## What the wallet stops
+
+![Prompt-inject it, it still can't: every intent is checked on-chain against the mandate in ENS, and every blocked attempt is logged with its reason](.github/assets/03-policy-engine.jpg)
 
 | Attack | What happens |
 |---|---|
