@@ -5,3 +5,12 @@
 # Earlier verifier mock and the NestJS starter README badge.
 7f45768b10ae95862080342346e36f2ab010e4ac:frontend/src/app/verify/page.tsx:generic-api-key:38
 f879f41e964ac75ba9a63e2db2323ade9316bea6:backend/README.md:generic-api-key:5
+
+# Public Sepolia ERC-20 addresses in the reproducible scorecard, scoped to the publishing commit.
+f8823507d3d5be990ec01f58351990b246dcb8f2:shared/evidence/sepolia-demo-scorecard-v1.json:generic-api-key:20
+f8823507d3d5be990ec01f58351990b246dcb8f2:shared/evidence/sepolia-demo-scorecard-v1.json:generic-api-key:53
+f8823507d3d5be990ec01f58351990b246dcb8f2:shared/evidence/sepolia-demo-scorecard-v1.json:generic-api-key:54
+f8823507d3d5be990ec01f58351990b246dcb8f2:shared/evidence/sepolia-demo-scorecard-v1.json:generic-api-key:62
+f8823507d3d5be990ec01f58351990b246dcb8f2:shared/evidence/sepolia-demo-scorecard-v1.json:generic-api-key:63
+f8823507d3d5be990ec01f58351990b246dcb8f2:shared/evidence/sepolia-demo-scorecard-v1.json:generic-api-key:93
+f8823507d3d5be990ec01f58351990b246dcb8f2:shared/evidence/sepolia-demo-scorecard-v1.json:generic-api-key:96
