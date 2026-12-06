@@ -13,7 +13,7 @@ I ship the work as five commits. Each one builds and passes its tests on its own
 | # | Commit | Covers | Status |
 |---|---|---|---|
 | 1 | Shared protocol (`shared/`) | Intent and mandate encoding, policy rules, ENS record keys, SLH-DSA signing, PQ sign-in | Done |
-| 2 | Contracts (`contracts/`, Foundry) | Phases 1–3: verifier, AxionAccount, AxionFactory, ENS resolver permissions | Done (local); Sepolia deploy pending. The account now fits Sepolia's 16.78M gas cap (verifier and policy are separate contracts; 15.2M to deploy). |
+| 2 | Contracts (`contracts/`, Foundry) | Phases 1–3: verifier, AxionAccount, AxionFactory, ENS resolver permissions | Done and deployed on Sepolia (addresses in `contracts/deployments/sepolia.json`, 31 checks pass). The account fits Sepolia's 16.78M gas cap (verifier and policy are separate contracts; 15.2M to deploy). |
 | 3 | Agent brain (`backend/`) | Phase 4: market data, strategies, backtests, LLM planner, risk gate, paper trading, PQ sign-in, LLM keys | Done (paper mode) |
 | 4 | Live path + frontend wiring | Phases 2, 4, 5: PQ sign-in, relayer, indexer, real keys and feed in the UI | Done (local chain); Sepolia pending |
 | 5 | ScoreBond + AxionAgentHook | Phase 6, red-team demo, README, threat model, FEEDBACK.md | |
@@ -61,7 +61,7 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 
 ## Phase 3 — ENS as the permission system
 
-- [ ] Register `axion.eth` (or a Sepolia test name) and issue `<user>.axion.eth` to each wallet, owned by the PQ account. (Done on the local chain: the factory claims the name on deploy.)
+- [x] Register `axion.eth` (or a Sepolia test name) and issue `<user>.axion.eth` to each wallet, owned by the PQ account. `axion.eth` is registered in ENSv2 on Sepolia with `AxionResolver` as its resolver; the factory claims each subname on deploy.
 - [x] Going live creates `trader.<user>.axion.eth` (or `trader-2`, …) in one owner-signed batch, with records:
   - `axion.pqkey` — agent's SLH-DSA public key
   - `axion.policy` — ABI-encoded mandate
@@ -71,7 +71,7 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 - [x] Access control: the agent can write `axion.lastAction` only (an SLH-DSA-signed report through the account), and can pause itself but never resume. It can't touch its key, policy, status or score. Only ScoreBond writes `axion.score`.
 - [x] Records follow the name's current owner, so records written before the account owned a name are never trusted.
 - [x] ERC-1271 `isValidSignature` with SLH-DSA (own signing context), used for ENSIP-28 account consent.
-- [ ] Check what ENSv2 changes on Sepolia (resolver and registry interfaces) before registering names.
+- [x] Check what ENSv2 changes on Sepolia (resolver and registry interfaces) before registering names. Result: v1 `.eth` registration is closed, so subnames resolve through ENSIP-10 wildcard `resolve()` and their ownership lives in `AxionRegistry`.
 
 **Checkpoint:** setting `axion.status = paused` makes the next agent trade fail on-chain.
 
@@ -125,7 +125,7 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 - [x] Agent setup: pick a model, see the backtest, start in paper mode, switch to live. Every batch is decoded and checked in the browser before signing.
 - [x] Dashboard with a "No ECDSA key exists for this wallet" badge, on-chain balances, agent status and risk settings.
 - [x] Live feed: every agent decision shown as executed, rejected or info, with the reason, checks, intent and tx (SSE).
-- [ ] Public verifier page: enter any agent name → PQ key, owner, limits, status and final score, read straight from ENS. This is my ENS live demo link.
+- [x] Public verifier page: enter any agent name → PQ key, owner, limits, status and final score, read straight from ENS. This is my ENS live demo link. (Reads Sepolia on request, no sign-in. The score shows "none posted" until ScoreBond exists; not hosted publicly yet.)
 
 **Checkpoint:** the full flow works end to end from the browser on Sepolia.
 
@@ -169,7 +169,7 @@ No trusted hardware for the Auditor. Scores are posted with a bond and settled b
 ## Submission
 
 - [ ] Public repo, open source.
-- [ ] README: setup, architecture, contract addresses, Sepolia tx links, SLH-DSA gas numbers.
+- [x] README: setup, architecture, contract addresses, Sepolia tx links, SLH-DSA gas numbers. (Demo-run tx links still to add.)
 - [ ] README section pointing to the exact Uniswap contracts and lines of code.
 - [ ] README threat model + MITRE ATLAS coverage table (technique IDs checked on atlas.mitre.org).
 - [ ] `FEEDBACK.md` at repo root + Uniswap Developer Feedback Form submitted with its link.
