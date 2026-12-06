@@ -6,6 +6,7 @@ import { ModelPicker } from "@/components/app/model-picker";
 import { ActivityPanel, MarketStrip, PnlCard, TickerTape } from "@/components/app/trading";
 import { TvChart } from "@/components/app/tv-chart";
 import { Orb } from "@/components/fx/orb";
+import { PopupAgent } from "@/components/popup/agent";
 import { HexStream, Stat } from "@/components/ui/bits";
 import { Icon } from "@/components/ui/icon";
 import { changeAgent, DEFAULT_CONFIG, goLive, type RecordChange, type SignContext } from "@/lib/agents";
@@ -15,6 +16,7 @@ import { useApi, useSigner } from "@/lib/hooks";
 import { short } from "@/lib/pq";
 import { useSession } from "@/lib/session";
 import { useAxion } from "@/lib/store";
+import { useExtensionSurface } from "@/lib/surface";
 import { FleetPanel } from "./fleet";
 import type {
   AccountInfo,
@@ -40,6 +42,21 @@ const DAY = 86_400_000;
 type Pending = { lines: CallLine[]; sign: () => Promise<void>; resolve: () => void; reject: (e: Error) => void };
 
 export default function AgentPage() {
+  const ext = useExtensionSurface();
+  const [desk, setDesk] = useState<{ creating: boolean } | null>(null);
+  if (!ext) return <AgentDesk />;
+  if (!desk) return <PopupAgent onDesk={(creating) => setDesk({ creating })} />;
+  return (
+    <div className="flex flex-col gap-3">
+      <button type="button" className="flex w-fit items-center gap-1.5 text-[12px] text-white/55 transition hover:text-white" onClick={() => setDesk(null)}>
+        <Icon name="arrow-left" size={13} /> Agent overview
+      </button>
+      <AgentDesk initialCreating={desk.creating} />
+    </div>
+  );
+}
+
+function AgentDesk({ initialCreating = false }: { initialCreating?: boolean }) {
   const account = useSession((s) => s.account)!;
   const wallet = useAxion((s) => s.wallet)!;
   const setSummary = useAxion((s) => s.setAgent);
@@ -47,7 +64,7 @@ export default function AgentPage() {
   const info = useApi<AccountInfo>("/account", { every: 15_000 });
   const list = useApi<Agent[]>("/agents", { every: 8_000 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(initialCreating);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
@@ -189,7 +206,7 @@ export default function AgentPage() {
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="grid min-w-0 content-start gap-5">
-          <div className="panel rise h-[clamp(420px,62vh,640px)] overflow-hidden p-1.5">
+          <div className="agent-chart panel rise h-[clamp(420px,62vh,640px)] overflow-hidden p-1.5">
             {/* Mount once the agent (and so the timeframe and strategy) is known: each remount reloads the widget. */}
             {list.data !== null && (!currentId || agent) ? (
               <TvChart symbol={market.data?.pair?.tvSymbol ?? "BINANCE:ETHUSDC"} timeframe={agent?.timeframe ?? "1h"} strategy={agent?.plan?.strategy} />
@@ -368,7 +385,7 @@ export default function AgentPage() {
       </div>
 
       {market.data?.tape.length ? (
-        <div className="sticky bottom-3 z-20 min-w-0 overflow-hidden">
+        <div className="agent-tape sticky bottom-3 z-20 min-w-0 overflow-hidden">
           <TickerTape tape={market.data.tape} />
         </div>
       ) : null}

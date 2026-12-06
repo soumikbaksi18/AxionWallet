@@ -8,7 +8,7 @@ import { short } from "@/lib/pq";
 import { ATLAS, REASON } from "@/lib/policy";
 import type { Decision } from "@/lib/types";
 
-const KIND_LABEL: Record<Decision["kind"], string> = {
+export const KIND_LABEL: Record<Decision["kind"], string> = {
   plan: "Plan",
   entry: "Buy",
   exit: "Sell",
@@ -21,7 +21,7 @@ const KIND_LABEL: Record<Decision["kind"], string> = {
   chain: "On-chain",
 };
 
-function tone(d: Decision): "ok" | "bad" | "info" {
+export function tone(d: Decision): "ok" | "bad" | "info" {
   return d.verdict === "executed" ? "ok" : d.verdict === "rejected" ? "bad" : "info";
 }
 

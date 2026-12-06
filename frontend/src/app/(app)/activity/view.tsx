@@ -3,16 +3,22 @@
 import Link from "next/link";
 import { useState } from "react";
 import { FeedDetail, FeedRow } from "@/components/app/feed";
+import { PopupActivity } from "@/components/popup/activity";
 import { Stat } from "@/components/ui/bits";
 import { Icon } from "@/components/ui/icon";
 import { ago, useApi, useMergedDecisions, useNow } from "@/lib/hooks";
 import { short } from "@/lib/pq";
 import { ATLAS } from "@/lib/policy";
+import { useExtensionSurface } from "@/lib/surface";
 import type { Agent, ChainTx, Decision } from "@/lib/types";
 
 type Filter = "all" | "executed" | "rejected" | "chain";
 
 export default function ActivityPage() {
+  return useExtensionSurface() ? <PopupActivity /> : <ActivityDesk />;
+}
+
+function ActivityDesk() {
   const list = useApi<Agent[]>("/agents", { every: 15_000 });
   const agents = list.data ?? [];
   const feed = useMergedDecisions(agents, 100);

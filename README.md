@@ -32,6 +32,7 @@ The verifier needs no sign-in and reads Sepolia at request time. The hosted API 
 - [Uniswap integration: where to look](#uniswap-integration-where-to-look)
 - [Gas](#gas)
 - [Sepolia deployment](#sepolia-deployment)
+- [Browser extension](#browser-extension)
 - [Repository layout](#repository-layout)
 - [Run it locally](#run-it-locally)
 - [Status](#status)
@@ -372,6 +373,16 @@ One run of the Phase 6 path, made by `backend/scripts/score-flow.ts` on 6 Decemb
 
 ENS's Universal Resolver on Sepolia returns the final score payload for the `axion.score` text record of `trader.trader-o4rkua.axion.eth`.
 
+## Browser extension
+
+The wallet also runs from the browser toolbar. The extension's popup frames the app's `/popup` route at 375×600, so it is the same code as the site: create or import a key, unlock, run agents, swap, read the activity feed and manage keys, with a compact header and bottom tabs. The expand button opens the current page in a full tab.
+
+- **One vault.** The frame keeps the app's origin, and the extension has host permission for it, so the popup and a normal tab read the same encrypted vault. The sign-in challenge names the same host as in a tab.
+- **No keys in the extension.** It has no background worker and no storage. The secret key lives only in the app's signing worker while the popup is open, and closing the popup locks the wallet.
+- **One site.** The extension can reach only the Axion app. Its content script runs only there, and it only tells the install page that the extension is installed.
+
+Install it from [/extension](https://axion-wallet.vercel.app/extension) ("Extension" in the app's navigation). The button downloads a build for that site. Unzip it, open `chrome://extensions`, turn on Developer mode, click **Load unpacked** and pick the folder. Once the extension is in the Chrome Web Store, set `NEXT_PUBLIC_EXTENSION_STORE_URL` and the same button installs it from the store in one click. Details: [extension/README.md](extension/README.md).
+
 ## Repository layout
 
 | Folder | What is in it |
@@ -379,7 +390,8 @@ ENS's Universal Resolver on Sepolia returns the final score payload for the `axi
 | [shared/](shared/) | The protocol in one place: intents, mandates, policy rules, ENS record keys, the agent identity records, the scorer, SLH-DSA signing and sign-in. Imported by the backend and frontend, mirrored by the contracts |
 | [contracts/](contracts/) | Foundry project: `SlhDsaSha2_128s` verifier, `AxionAccount`, `AxionFactory`, `AxionResolver`, `ScoreBond`, `AxionAgentHook` and the oracles |
 | [backend/](backend/) | NestJS service: market data, strategies, backtests, LLM planner, risk gate, paper and live trading, relayer and indexer |
-| [frontend/](frontend/) | Next.js app: wallet creation, dashboard, agent setup, swap, live activity feed and the public verifier page |
+| [frontend/](frontend/) | Next.js app: wallet creation, dashboard, agent setup, swap, live activity feed, the public verifier page and the extension popup surface |
+| [extension/](extension/) | Manifest V3 browser extension: a popup that frames the app, and `build.mjs`, which packs it for one app origin |
 | [plan.MD](plan.MD) | The build plan and protocol notes |
 
 ## Run it locally
@@ -424,6 +436,8 @@ npm run dev
 ```
 
 Open http://localhost:3000, create a wallet, and switch the agent on.
+
+**5. Optional: the browser extension.** In `chrome://extensions`, turn on Developer mode, click **Load unpacked** and pick the [extension/](extension/) folder. The files in the repository point at `http://localhost:3000`.
 
 **Tests**
 

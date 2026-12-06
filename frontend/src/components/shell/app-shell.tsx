@@ -12,7 +12,9 @@ import { useApi, useHydrated } from "@/lib/hooks";
 import { openPhrase, short } from "@/lib/pq";
 import { lock, unlock, useSession } from "@/lib/session";
 import { useAxion } from "@/lib/store";
+import { useExtensionSurface } from "@/lib/surface";
 import type { ChainConfig } from "@/lib/types";
+import { ExtensionShell } from "./extension-shell";
 
 export function networkName(chainId: number | undefined): string {
   if (chainId === 31337) return "Local chain";
@@ -35,6 +37,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const hydrated = useHydrated();
   const wallet = useAxion((s) => s.wallet);
   const unlocked = useSession((s) => s.status === "ready");
+  const ext = useExtensionSurface();
   const chain = useApi<ChainConfig>("/chain", { pub: true, every: 60_000 });
 
   useEffect(() => {
@@ -49,7 +52,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!unlocked) return <UnlockScreen />;
+  if (!unlocked) return <UnlockScreen compact={ext} />;
+  if (ext) return <ExtensionShell>{children}</ExtensionShell>;
 
   return (
     <div className="min-h-dvh p-2 md:p-3">
@@ -78,6 +82,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Link href="/verify">
                   Verifier
                   <Icon name="arrow-up-right" size={13} className="nav-icon" />
+                </Link>
+                <Link href="/extension">
+                  Extension
+                  <Icon name="puzzle" size={13} className="nav-icon" />
                 </Link>
               </nav>
               <div className="flex items-center gap-2">
@@ -111,7 +119,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-function UnlockScreen() {
+function UnlockScreen({ compact = false }: { compact?: boolean }) {
   const wallet = useAxion((s) => s.wallet)!;
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -140,17 +148,17 @@ function UnlockScreen() {
   }
 
   return (
-    <div className="relative grid min-h-dvh place-items-center overflow-hidden px-5">
+    <div className={`relative grid min-h-dvh place-items-center overflow-hidden ${compact ? "px-6" : "px-5"}`}>
       <div className="pointer-events-none absolute inset-0 opacity-50">
         <LightField className="h-full w-full" density={22} intensity={0.6} />
       </div>
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(50%_50%_at_50%_50%,rgba(4,4,10,.4),rgba(4,4,10,.92))]" />
       <form onSubmit={submit} className="rise relative flex w-full max-w-[380px] flex-col items-center text-center">
-        <GlowRing size={170} dim={!busy}>
+        <GlowRing size={compact ? 120 : 170} dim={!busy}>
           <Icon name="lock" size={26} className="text-white/80" />
         </GlowRing>
-        <p className="eyebrow mt-10">Locked</p>
-        <h1 className="mt-3 text-[28px] tracking-[-0.03em]">{wallet.ens}</h1>
+        <p className={`eyebrow ${compact ? "mt-7" : "mt-10"}`}>Locked</p>
+        <h1 className={`mt-3 max-w-full truncate tracking-[-0.03em] ${compact ? "text-[22px]" : "text-[28px]"}`}>{wallet.ens}</h1>
         <p className="mt-2 text-[13px] text-white/45">
           Your password decrypts the vault here; the key is derived in memory and signs you in.
         </p>

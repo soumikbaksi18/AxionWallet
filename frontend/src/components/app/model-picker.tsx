@@ -40,7 +40,7 @@ function Row(p: {
         <span className="truncate text-[13.5px]">{p.name}</span>
         <span className="mono truncate text-[11px] text-white/40">{p.id}</span>
       </span>
-      <span className="flex shrink-0 flex-wrap justify-end gap-1">
+      <span className="flex max-w-[58%] flex-wrap justify-end gap-1">
         {p.chips.map((c) => (
           <span key={c.text} className={`chip chip-sq ${c.tone ? `chip-${c.tone}` : ""}`}>
             {c.text}
