@@ -19,6 +19,9 @@ const DEPLOYMENTS_DIR = new URL(
   import.meta.url,
 ).pathname;
 
+/** Deployment files with a name instead of a chain id. */
+const CHAIN_NAMES: Record<number, string> = { 11155111: 'sepolia' };
+
 /**
  * Chain addresses the backend works with: from the deployment file when there is one
  * (DEPLOYMENT_FILE, or contracts/deployments/<CHAIN_ID>.json), else from the environment's
@@ -64,16 +67,23 @@ export class ChainSettings {
   }
 
   private load(file: string | undefined, chainId: number): Deployment | null {
-    const path = file
-      ? isAbsolute(file)
-        ? file
-        : resolve(file)
-      : `${DEPLOYMENTS_DIR}${chainId}.json`;
-    if (!existsSync(path)) {
-      if (file) throw new Error(`DEPLOYMENT_FILE ${path} does not exist`);
+    // Named files first (deployments/sepolia.json), then deployments/<chainId>.json.
+    const candidates = file
+      ? [isAbsolute(file) ? file : resolve(file)]
+      : [CHAIN_NAMES[chainId], String(chainId)]
+          .filter((n): n is string => !!n)
+          .map((n) => `${DEPLOYMENTS_DIR}${n}.json`);
+    const path = candidates.find((p) => existsSync(p));
+    if (!path) {
+      if (file)
+        throw new Error(`DEPLOYMENT_FILE ${candidates[0]} does not exist`);
       return null;
     }
     const deployment = parseDeployment(JSON.parse(readFileSync(path, 'utf8')));
+    if (deployment.chainId !== chainId)
+      throw new Error(
+        `${path} is for chain ${deployment.chainId}, but CHAIN_ID is ${chainId}`,
+      );
     this.logger.log(`Deployment for chain ${deployment.chainId} from ${path}`);
     return deployment;
   }

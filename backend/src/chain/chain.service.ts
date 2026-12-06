@@ -107,9 +107,8 @@ export class ChainService implements OnApplicationBootstrap {
     this.viemChain = defineChain({
       id: this.deployment.chainId,
       name:
-        this.deployment.chainId === 31337
-          ? 'Anvil'
-          : `Chain ${this.deployment.chainId}`,
+        { 31337: 'Anvil', 11155111: 'Sepolia' }[this.deployment.chainId] ??
+        `Chain ${this.deployment.chainId}`,
       nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
       rpcUrls: { default: { http: [rpc] } },
     });
@@ -117,7 +116,7 @@ export class ChainService implements OnApplicationBootstrap {
     this.public = createPublicClient({
       chain: this.viemChain,
       transport,
-      pollingInterval: 1_000,
+      pollingInterval: config.get('RPC_POLL_MS', { infer: true }),
     }) as PublicClient;
     this.account = privateKeyToAccount(key as Hex, { nonceManager });
     this.wallet = createWalletClient({

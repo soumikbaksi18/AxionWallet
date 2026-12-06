@@ -94,6 +94,9 @@ const backtestSchema = z.object({
 const startSchema = z
   .object({ mode: z.enum(['paper', 'live']).default('paper') })
   .default({ mode: 'paper' });
+const probeSchema = z.object({
+  usd: z.coerce.number().min(1).max(25).default(5),
+});
 const signedSchema = z.object({
   nonce: z.string().regex(/^\d{1,20}$/),
   deadline: z.string().regex(/^\d{1,20}$/),
@@ -170,6 +173,20 @@ export class AgentsController {
   ) {
     const { change, ...signed } = body;
     return view(this.live.applyRecords(owner, id, change, signed as never));
+  }
+
+  /**
+   * A small agent-signed buy, relayed even if the off-chain gate would refuse it, so the
+   * contract's verdict (Executed or Rejected) is on-chain with a transaction hash.
+   */
+  @Post(':id/live/probe')
+  @HttpCode(200)
+  probeLive(
+    @CurrentUser() owner: Owner,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: probeSchema }) body: z.infer<typeof probeSchema>,
+  ) {
+    return this.live.probe(owner, id, body.usd);
   }
 
   @Post()

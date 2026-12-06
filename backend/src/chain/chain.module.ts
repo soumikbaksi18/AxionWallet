@@ -7,11 +7,19 @@ import { ChainService } from './chain.service.js';
 import { Indexer } from './indexer.service.js';
 import { OracleFeeder } from './oracle-feeder.service.js';
 import { PoolKeeper } from './pool-keeper.service.js';
+import { VerifyService } from './verify.service.js';
 
 @Module({
   imports: [AuthModule, MarketModule],
   controllers: [AccountController],
-  providers: [ChainService, OracleFeeder, PoolKeeper, Indexer, AccountService],
+  providers: [
+    ChainService,
+    OracleFeeder,
+    PoolKeeper,
+    Indexer,
+    AccountService,
+    VerifyService,
+  ],
   exports: [ChainService, OracleFeeder, PoolKeeper, Indexer],
 })
 export class ChainModule {}

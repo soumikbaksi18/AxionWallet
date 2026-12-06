@@ -2,17 +2,15 @@ import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { Interval } from '@nestjs/schedule';
-import { accountAbi, resolverAbi } from '@axion/shared';
+import { accountAbi, factoryAbi, resolverAbi } from '@axion/shared';
 import { eq } from 'drizzle-orm';
 import { Subject } from 'rxjs';
 import { type Address, getAddress, type Hex } from 'viem';
-import { AccountsRepository } from '../auth/accounts.repository.js';
 import type { Env } from '../config/env.js';
 import type { Database } from '../db/database.js';
 import { chainEvents, indexerState } from '../db/schema.js';
 import { ChainService } from './chain.service.js';
 
-const BATCH_BLOCKS = 2_000n;
 const ACCOUNT_EVENTS = accountAbi.filter((x) => x.type === 'event');
 const TEXT_CHANGED = resolverAbi.find(
   (x) => x.type === 'event' && x.name === 'TextChanged',
@@ -44,16 +42,20 @@ const plain = (args: Record<string, unknown>) =>
 export class Indexer implements OnModuleDestroy {
   private readonly logger = new Logger(Indexer.name);
   private readonly wanted: boolean;
+  private readonly batchBlocks: bigint;
   private running = false;
+  private readonly accountCache = new Map<string, boolean>();
   readonly records = new Subject<RecordChange>();
 
   constructor(
     config: ConfigService<Env, true>,
     private readonly chain: ChainService,
-    private readonly accounts: AccountsRepository,
     @InjectDrizzle() private readonly db: Database,
   ) {
     this.wanted = config.get('INDEXER_ENABLED', { infer: true });
+    this.batchBlocks = BigInt(
+      config.get('INDEXER_BATCH_BLOCKS', { infer: true }),
+    );
   }
 
   onModuleDestroy(): void {
@@ -80,17 +82,18 @@ export class Indexer implements OnModuleDestroy {
     const head = await client.getBlockNumber();
     while (from <= head) {
       const to =
-        from + BATCH_BLOCKS - 1n < head ? from + BATCH_BLOCKS - 1n : head;
-      const addresses = (await this.accounts.deployedAddresses()) as Address[];
-      const [accountLogs, textLogs] = await Promise.all([
-        addresses.length
-          ? client.getLogs({
-              address: addresses,
-              events: ACCOUNT_EVENTS,
-              fromBlock: from,
-              toBlock: to,
-            })
-          : Promise.resolve([]),
+        from + this.batchBlocks - 1n < head
+          ? from + this.batchBlocks - 1n
+          : head;
+      // Account events are found by their signatures, from any address, and kept only when
+      // the factory says the emitter is one of its accounts. So an account deployed without
+      // this server (straight through the factory, or by another relayer) is indexed too.
+      const [candidates, textLogs] = await Promise.all([
+        client.getLogs({
+          events: ACCOUNT_EVENTS,
+          fromBlock: from,
+          toBlock: to,
+        }),
         client.getLogs({
           address: d.resolver,
           event: TEXT_CHANGED,
@@ -98,6 +101,10 @@ export class Indexer implements OnModuleDestroy {
           toBlock: to,
         }),
       ]);
+      const accountLogs = [];
+      for (const log of candidates) {
+        if (await this.isAxionAccount(log.address)) accountLogs.push(log);
+      }
       const logs = [...accountLogs, ...textLogs].sort(
         (a, b) =>
           Number(a.blockNumber - b.blockNumber) || a.logIndex - b.logIndex,
@@ -142,6 +149,23 @@ export class Indexer implements OnModuleDestroy {
         });
     }
     return from;
+  }
+
+  /** Whether the factory deployed `address`. Cached: an account never stops being one. */
+  private async isAxionAccount(address: Address): Promise<boolean> {
+    const key = address.toLowerCase();
+    const known = this.accountCache.get(key);
+    if (known !== undefined) return known;
+    const { deployment: d, client } = this.chain.require();
+    const yes = await client.readContract({
+      address: d.factory,
+      abi: factoryAbi,
+      functionName: 'isAccount',
+      args: [address],
+    });
+    // Only a "yes" is final; an address could become an account later.
+    if (yes) this.accountCache.set(key, true);
+    return yes;
   }
 
   private async cursor(start: bigint): Promise<bigint> {

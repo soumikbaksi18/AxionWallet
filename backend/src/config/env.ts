@@ -70,6 +70,10 @@ export const envSchema = z
     /** Let accounts mint test USDC and WETH (needs mintable test tokens). */
     FAUCET: z.stringbool().default(true),
     INDEXER_ENABLED: z.stringbool().default(true),
+    /** Blocks per eth_getLogs call. Free RPC plans cap this (some at 10): set it to the plan's limit. */
+    INDEXER_BATCH_BLOCKS: z.coerce.number().int().min(1).max(100_000).default(2_000),
+    /** How often to poll for receipts, in ms. About 1,000 on a local chain, 4,000 on a public testnet. */
+    RPC_POLL_MS: z.coerce.number().int().min(250).max(60_000).default(1_000),
 
     /** The server's own model, used by agents whose owner added no key. */
     LLM_PROVIDER: z

@@ -15,6 +15,7 @@ Built for ETHGlobal Agentic Markets.
 - [How it works](#how-it-works)
 - [What the wallet stops](#what-the-wallet-stops)
 - [Gas](#gas)
+- [Sepolia deployment](#sepolia-deployment)
 - [Repository layout](#repository-layout)
 - [Run it locally](#run-it-locally)
 - [Status](#status)
@@ -147,6 +148,35 @@ SLH-DSA signatures are large (7,856 bytes) and verified fully on-chain.
 
 More detail is in [contracts/README.md](contracts/README.md).
 
+## Sepolia deployment
+
+Deployed on Sepolia (chain ID 11155111) on 6 December 2026, starting at block 12,281,469. The addresses are also in [contracts/deployments/sepolia.json](contracts/deployments/sepolia.json), which the backend reads.
+
+| Contract | Role | Address | Deployment |
+|---|---|---|---|
+| `SlhDsaVerifier` | SLH-DSA-SHA2-128s signature verification | [`0x476B51428b7E640091C1a74E988DC562aa5759a7`](https://sepolia.etherscan.io/address/0x476B51428b7E640091C1a74E988DC562aa5759a7) | [`0x2eb20775…c38e5a`](https://sepolia.etherscan.io/tx/0x2eb207752111d634e94ab548bb939ea44215d235652c3d644a22004abec38e5a) |
+| `AxionRegistry` | Who owns each name under `axion.eth` | [`0xFcB5f44428A969582bb05F49630eFa0c37b79aA2`](https://sepolia.etherscan.io/address/0xFcB5f44428A969582bb05F49630eFa0c37b79aA2) | [`0xf5472670…c26069`](https://sepolia.etherscan.io/tx/0xf547267057aae1a7a16458bcbde0551c4bd2a477fa12a263ca9d7d1fdbc26069) |
+| `AxionResolver` | The agent's key, mandate, status and score records | [`0x550A3dBA35A7F480fc3eE68d670Bc697E11a5Eea`](https://sepolia.etherscan.io/address/0x550A3dBA35A7F480fc3eE68d670Bc697E11a5Eea) | [`0x208bfbb9…68e12b`](https://sepolia.etherscan.io/tx/0x208bfbb9a9a83be1f2cea3b1f4c2ac0e4a1d580ceaac4c75b4745ae7f568e12b) |
+| `AxionPolicy` | The mandate check run on every agent trade | [`0xBA09aFa2745C38F9BA77f5441433E2cd2696dadC`](https://sepolia.etherscan.io/address/0xBA09aFa2745C38F9BA77f5441433E2cd2696dadC) | [`0x44c5455a…cb75c9`](https://sepolia.etherscan.io/tx/0x44c5455a562b16b711254214e811a256151f6be46c8eebf995c9380c3dcb75c9) |
+| `AxionAccount` (implementation) | The wallet logic every account clones | [`0x04D9E0aA1256BD4B312F7F9eF71B45cD0EB7822a`](https://sepolia.etherscan.io/address/0x04D9E0aA1256BD4B312F7F9eF71B45cD0EB7822a) | [`0xde893a01…20cfe4`](https://sepolia.etherscan.io/tx/0xde893a0115abf6d2cc630ba58a16506cff0526dcde7181c7d608c160ad20cfe4) |
+| `AxionFactory` | Deploys accounts and hands out names | [`0x31b91678170D378407a1167a5f49B7D005cd1Af0`](https://sepolia.etherscan.io/address/0x31b91678170D378407a1167a5f49B7D005cd1Af0) | [`0xb582a9d9…78d8ae`](https://sepolia.etherscan.io/tx/0xb582a9d96be7ee3e757efbee3b7e3760a2dfb1d10a8a58cfa98df8a34978d8ae) |
+| `FeedOracle` | Test price feed for the minimum-output floor | [`0xB73Dfc03c7d0Dd6447e8178307A79b0C53B2bCb9`](https://sepolia.etherscan.io/address/0xB73Dfc03c7d0Dd6447e8178307A79b0C53B2bCb9) | [`0xe70e8509…706293`](https://sepolia.etherscan.io/tx/0xe70e8509d28ebfe5ddf501a101ea02a852327ae014e357db590260e421706293) |
+| Test USDC | Mintable test token | [`0x3926A1DC788fd15550C642877f71Aab100D57030`](https://sepolia.etherscan.io/address/0x3926A1DC788fd15550C642877f71Aab100D57030) | [`0x6c42b74c…b279c7`](https://sepolia.etherscan.io/tx/0x6c42b74c384a65e357fe6f0c04f335c57f3e57f420ee64d2df5c4ca3dfb279c7) |
+| Test WETH | Mintable test token | [`0xd83Ec3a735554DF5Be2e844875B9b0F4E9F1E3BE`](https://sepolia.etherscan.io/address/0xd83Ec3a735554DF5Be2e844875B9b0F4E9F1E3BE) | [`0x02715425…8642ac`](https://sepolia.etherscan.io/tx/0x027154259341172a85289829c95f738a65f0fe5161f787cdf985a6fc988642ac) |
+
+**Uniswap v4.** Trades run on Uniswap's own `PoolManager` on Sepolia, [`0xE03A1074c86CFeDd5C142C4F04F1a1536e203543`](https://sepolia.etherscan.io/address/0xE03A1074c86CFeDd5C142C4F04F1a1536e203543).
+
+| | |
+|---|---|
+| Pool | Test USDC / test WETH, 0.3% fee, tick spacing 60, no hook |
+| Pool ID | `0x6d13f362fa9634e466f374117b65b622b397d5eb72ba48f267aff3d3a063d73b` |
+| Pool created | [`0x667b2098…dd6dc6`](https://sepolia.etherscan.io/tx/0x667b2098e1f3f59e34ac8a853f238050d2747dbae84702c284af0dba92dd6dc6) |
+| Liquidity added | [`0xaefae69b…f171fb`](https://sepolia.etherscan.io/tx/0xaefae69bea0320a7e629f9e86f84e2c23abad08856ac0606e8fb903ee0f171fb) |
+
+**ENS.** `axion.eth` is registered in ENSv2 on Sepolia ([`0x33efa2ed…1ef03b`](https://sepolia.etherscan.io/tx/0x33efa2ed083ef0194dffd017e5190c10cfffee8a9be393a9ac2e1e03701ef03b)). Subnames such as `trader.alice.axion.eth` are owned in `AxionRegistry` and answered by `AxionResolver` through ENSIP-10 wildcard resolution.
+
+The whole deployment used 50,834,961 gas. To reproduce it, or to run the demo path end to end, see [SEPOLIA.md](SEPOLIA.md).
+
 ## Repository layout
 
 | Folder | What is in it |
@@ -213,10 +243,10 @@ cd backend && npm test
 | Part | State |
 |---|---|
 | Shared protocol | Done |
-| SLH-DSA verifier, account, factory, ENS resolver | Done on a local chain; Sepolia deployment pending |
+| SLH-DSA verifier, account, factory, registry, ENS resolver, policy | Done and [deployed on Sepolia](#sepolia-deployment) |
 | Agent: strategies, backtests, LLM planner, risk gate, paper and live trading | Done |
 | Frontend: wallet, dashboard, agent setup, live feed | Done |
-| Public verifier page | In progress |
+| Public verifier page | Done: reads the registry, resolver and account on-chain |
 | ScoreBond and AxionAgentHook | In progress |
 
 ## Credits

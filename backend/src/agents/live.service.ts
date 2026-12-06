@@ -15,6 +15,7 @@ import {
   type AgentStatus,
   type Call,
   callToJson,
+  intentToJson,
   keypairFromSeed,
   type ModelRecord,
   nodeOf,
@@ -258,6 +259,57 @@ export class LiveService implements OnModuleInit, OnModuleDestroy {
       );
       this.emit(updated);
       return { agent: updated, tx };
+    });
+  }
+
+  /**
+   * The owner's test trade: the agent signs a small buy and it is relayed whatever the
+   * off-chain gate says, so the contract's verdict lands on-chain with a transaction hash.
+   * An allowed one executes (the WETH stays in the account); after a pause or a tighter cap
+   * the same call comes back as an on-chain `Rejected` event. The mandate still bounds it.
+   */
+  probe(owner: Owner, id: string, usd: number) {
+    return this.trader.lock.run(id, async () => {
+      const agent = await this.liveAgent(owner, id);
+      const now = Date.now();
+      const price = await this.market.price(now);
+      const result = await this.live.swap(agent, {
+        side: 'buy',
+        usd,
+        qty: 0,
+        price,
+        rationale: `Owner test trade: buy $${usd} of WETH`,
+        now,
+        force: true,
+      });
+      if (result.kind === 'failed')
+        throw new UnprocessableEntityException(
+          `The test trade was not sent: ${result.message}`,
+        );
+      const state: AgentState = {
+        ...agent.state,
+        ledger: ledgerToJson(result.ledger),
+        nonce: Number(result.nonce),
+      };
+      const updated = (await this.repo.update(id, { state }))!;
+      const executed = result.kind === 'executed';
+      await this.trader.record(
+        { agent: updated, now },
+        'chain',
+        'info',
+        executed
+          ? `Test trade executed on-chain: $${usd} of WETH`
+          : `Test trade rejected on-chain: ${result.code}`,
+        { data: { tx: result.tx, intent: intentToJson(result.intent) } },
+      );
+      this.emit(updated);
+      return {
+        outcome: result.kind,
+        tx: result.tx ?? null,
+        code: executed ? null : result.code,
+        paid: executed ? result.paid.toString() : null,
+        out: executed ? result.out.toString() : null,
+      };
     });
   }
 

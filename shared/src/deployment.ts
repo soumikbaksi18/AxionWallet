@@ -17,6 +17,9 @@ export type Deployment = {
   resolver: Address;
   implementation: Address;
   factory: Address;
+  /** The SLH-DSA verifier and agent policy the account implementation is bound to. */
+  verifier?: Address;
+  policy?: Address;
   poolKey: PoolKey;
   poolId: Hex;
   /** Test networks: routers for liquidity and for keeping the pool at the oracle price. */
@@ -64,6 +67,8 @@ export function parseDeployment(raw: unknown): Deployment {
       hooks: address("hooks")!,
     },
     poolId: hex32("poolId"),
+    verifier: address("verifier", true),
+    policy: address("policy", true),
     lpRouter: address("lpRouter", true),
     swapRouter: address("swapRouter", true),
     mintableTokens: j.mintableTokens === true,

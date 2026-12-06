@@ -110,6 +110,10 @@ export class AccountService {
             resolver: d.resolver,
             ens: d.ens,
             oracleKind: d.oracleKind,
+            poolManager: d.poolManager,
+            oracle: d.oracle,
+            verifier: d.verifier ?? null,
+            policy: d.policy ?? null,
           }
         : null,
     };

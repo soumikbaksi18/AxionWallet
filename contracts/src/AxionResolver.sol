@@ -28,6 +28,7 @@ contract AxionResolver {
 
     error NotAuthorised(bytes32 node, string key);
     error ScoreWriterLocked();
+    error UnsupportedRecord(bytes4 selector);
 
     bytes32 private constant SCORE_HASH = keccak256(bytes(AxionKeys.SCORE));
     bytes32 private constant PQ_KEY_HASH = keccak256(bytes(AxionKeys.PQ_KEY));
@@ -83,11 +84,45 @@ contract AxionResolver {
         return payable(_addrs[ens.owner(node)][node]);
     }
 
+    /// @notice ENSIP-10 wildcard resolution. The root name (e.g. axion.eth) is registered in ENS
+    /// with this contract as its resolver, so ENS clients reach every Axion subname through
+    /// here: `name` is the DNS-encoded full name and `request` an encoded `addr`, `text` or
+    /// `data` call. The node is taken from `name`, never from `request`.
+    function resolve(bytes calldata name, bytes calldata request) external view returns (bytes memory) {
+        bytes32 node = _namehash(name, 0);
+        bytes4 selector = bytes4(request[:4]);
+        if (selector == 0x3b3b57de) return abi.encode(_addrs[ens.owner(node)][node]); // addr(bytes32)
+        if (selector == 0xf1cb7e06) {
+            // addr(bytes32,uint256): only ETH (coin type 60) is stored.
+            (, uint256 coinType) = abi.decode(request[4:], (bytes32, uint256));
+            address a = coinType == 60 ? _addrs[ens.owner(node)][node] : address(0);
+            return abi.encode(a == address(0) ? bytes("") : abi.encodePacked(a));
+        }
+        if (selector == 0x59d1d43c) {
+            (, string memory key) = abi.decode(request[4:], (bytes32, string));
+            return abi.encode(this.text(node, key));
+        }
+        if (selector == this.data.selector) {
+            (, string memory key) = abi.decode(request[4:], (bytes32, string));
+            return abi.encode(_records[writerOf(node, key)][node][key]);
+        }
+        revert UnsupportedRecord(selector);
+    }
+
     function supportsInterface(bytes4 id) external pure returns (bool) {
         return id == 0x01ffc9a7 // ERC-165
             || id == 0x3b3b57de // addr(bytes32)
             || id == 0x59d1d43c // text(bytes32,string)
+            || id == 0x9061b923 // resolve(bytes,bytes), ENSIP-10
             || id == this.data.selector;
+    }
+
+    /// @dev namehash of a DNS-encoded name (length-prefixed labels, ending in a zero byte).
+    function _namehash(bytes calldata name, uint256 offset) private pure returns (bytes32) {
+        uint256 len = uint8(name[offset]);
+        if (len == 0) return bytes32(0);
+        bytes32 label = keccak256(name[offset + 1:offset + 1 + len]);
+        return keccak256(abi.encodePacked(_namehash(name, offset + 1 + len), label));
     }
 
     function _authorise(bytes32 node, string calldata key) private view {

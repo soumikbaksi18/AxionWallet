@@ -11,6 +11,7 @@ import { CurrentUser, Public } from '@nestjs/authentication';
 import { z } from 'zod';
 import type { Owner } from '../auth/auth.types.js';
 import { AccountService } from './account.service.js';
+import { VerifyService } from './verify.service.js';
 
 const hex = z.string().regex(/^0x[0-9a-fA-F]*$/);
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
@@ -52,7 +53,10 @@ const swapSchema = z.object({ intent: intentSchema, signature });
 
 @Controller()
 export class AccountController {
-  constructor(private readonly accounts: AccountService) {}
+  constructor(
+    private readonly accounts: AccountService,
+    private readonly verifier: VerifyService,
+  ) {}
 
   @Public()
   @Get('chain')
@@ -64,6 +68,13 @@ export class AccountController {
   @Get('chain/names/:label')
   name(@Param('label') label: string) {
     return this.accounts.nameAvailable(label.trim().toLowerCase());
+  }
+
+  /** The public verifier: a name's owner, records and recent events, read from the chain. */
+  @Public()
+  @Get('verify/:name')
+  verify(@Param('name') name: string) {
+    return this.verifier.lookup(name);
   }
 
   @Get('account')

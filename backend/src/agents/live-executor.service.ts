@@ -121,6 +121,11 @@ export class LiveExecutor {
       price: number;
       rationale: string;
       now: number;
+      /**
+       * Send the intent even when the off-chain gate would refuse it, so the contract's own
+       * verdict (a `Rejected` event) is recorded on-chain. Only the owner's test trade sets it.
+       */
+      force?: boolean;
     },
   ): Promise<LiveTrade> {
     let intent: Intent | undefined;
@@ -159,7 +164,7 @@ export class LiveExecutor {
         oracleAmountOut,
       });
       intent = gated.intent;
-      if (!gated.verdict.ok)
+      if (!gated.verdict.ok && !p.force)
         return {
           kind: 'rejected',
           intent,
