@@ -188,7 +188,7 @@ export default function AgentPage() {
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="grid min-w-0 content-start gap-5">
-          <div className="panel rise h-[clamp(420px,62vh,640px)] overflow-hidden p-1.5">
+          <div className="agent-chart panel rise h-[clamp(420px,62vh,640px)] overflow-hidden p-1.5">
             {/* Mount once the agent (and so the timeframe and strategy) is known: each remount reloads the widget. */}
             {list.data !== null && (!currentId || agent) ? (
               <TvChart symbol={market.data?.pair?.tvSymbol ?? "BINANCE:ETHUSDC"} timeframe={agent?.timeframe ?? "1h"} strategy={agent?.plan?.strategy} />
@@ -352,7 +352,7 @@ export default function AgentPage() {
       </div>
 
       {market.data?.tape.length ? (
-        <div className="sticky bottom-3 z-20 min-w-0 overflow-hidden">
+        <div className="agent-tape sticky bottom-3 z-20 min-w-0 overflow-hidden">
           <TickerTape tape={market.data.tape} />
         </div>
       ) : null}

@@ -14,10 +14,12 @@
 !/backend/
 !/shared/
 !/contracts/
+!/extension/
 !/frontend/**
 !/backend/**
 !/shared/**
 !/contracts/**
+!/extension/**
 
 # Dependencies
 node_modules/
@@ -30,6 +32,7 @@ node_modules/
 !.yarn/versions
 
 # Build and test output
+/frontend/public/downloads/
 /contracts/cache/
 /contracts/broadcast/*/31337/
 dist/

@@ -727,3 +727,117 @@ textarea.field {
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
+
+/* ---------- extension popup surface (375×600) ----------
+   Unlayered on purpose: these rules outrank the Tailwind utilities, and only apply when the
+   app runs inside the extension popup (<html class="surface-ext">). */
+.ext-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background:
+    radial-gradient(70% 30% at 90% 0%, rgba(36, 80, 255, 0.22), transparent 70%),
+    radial-gradient(60% 30% at 0% 100%, rgba(255, 61, 189, 0.1), transparent 70%),
+    var(--ink);
+}
+.ext-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 56px;
+  flex: none;
+  padding: 0 12px 0 14px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(4, 4, 10, 0.7);
+  backdrop-filter: blur(14px);
+}
+.ext-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  color: #d4d4de;
+  background: rgba(24, 24, 32, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  transition: background 0.2s, color 0.2s;
+}
+.ext-icon-btn:hover {
+  background: rgba(34, 34, 46, 0.92);
+  color: #fff;
+}
+.ext-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 18px 16px 24px;
+  scrollbar-width: thin;
+}
+.ext-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  flex: none;
+  height: 58px;
+  border-top: 1px solid var(--line);
+  background: rgba(8, 8, 14, 0.92);
+  backdrop-filter: blur(14px);
+}
+.ext-tabs > a {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--dim);
+  transition: color 0.2s;
+}
+.ext-tabs > a:hover {
+  color: #d4d4de;
+}
+.ext-tabs > a[aria-current="page"] {
+  color: #fff;
+}
+.ext-tabs > a[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 28%;
+  right: 28%;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--spectrum);
+  box-shadow: 0 0 12px rgba(255, 61, 189, 0.6);
+}
+.ext-banner {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.7);
+  background: rgba(36, 80, 255, 0.16);
+  border-bottom: 1px solid rgba(64, 105, 255, 0.35);
+  backdrop-filter: blur(14px);
+}
+
+.surface-ext .display {
+  font-size: clamp(30px, 10.5vw, 44px);
+}
+.surface-ext .ext-main .panel-head {
+  padding: 12px 14px;
+}
+.surface-ext .agent-chart {
+  height: 320px;
+}
+/* In the full app the price tape sticks to the bottom of the window; in the popup it would cover the page. */
+.surface-ext .agent-tape {
+  position: static;
+}

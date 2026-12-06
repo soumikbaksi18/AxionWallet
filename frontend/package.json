@@ -3,10 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node ../extension/build.mjs --dev",
     "dev": "next dev",
+    "prebuild": "node ../extension/build.mjs",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "extension": "node ../extension/build.mjs"
   },
   "dependencies": {
     "@axion/shared": "file:../shared",

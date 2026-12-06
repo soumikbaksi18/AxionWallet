@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Axion Wallet</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div id="loading" aria-live="polite">
+      <img src="icons/icon-48.png" alt="" width="40" height="40" />
+      <span>Opening Axion…</span>
+    </div>
+    <iframe id="app" title="Axion Wallet" allow="clipboard-write" hidden></iframe>
+    <div id="offline" hidden>
+      <img src="icons/icon-48.png" alt="" width="40" height="40" />
+      <strong>Can't reach Axion</strong>
+      <p>The wallet runs at <code id="origin"></code>. Check your connection, or start the app if it runs locally.</p>
+      <div class="row">
+        <button type="button" id="retry">Try again</button>
+        <a id="open" target="_blank" rel="noopener">Open in a tab</a>
+      </div>
+    </div>
+    <script src="config.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
