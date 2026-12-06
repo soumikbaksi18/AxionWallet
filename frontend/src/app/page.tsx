@@ -6,13 +6,13 @@ import { Orbit } from "@/components/fx/orbit";
 import { Prism } from "@/components/fx/prism";
 import { LiveCard } from "@/components/landing/live-card";
 import { Marquee } from "@/components/ui/bits";
-import { Icon } from "@/components/ui/icon";
+import { Icon, type IconName } from "@/components/ui/icon";
 
-const NAV = [
-  { href: "#how", label: "Protocol", ticks: "·" },
-  { href: "#policy", label: "Agents", ticks: "··" },
-  { href: "/verify", label: "Verifier", ticks: "···" },
-  { href: "#stack", label: "Stack", ticks: "····" },
+const NAV: { href: string; label: string; icon: IconName }[] = [
+  { href: "#how", label: "Protocol", icon: "atom" },
+  { href: "#policy", label: "Agents", icon: "chip" },
+  { href: "/verify", label: "Verifier", icon: "eye" },
+  { href: "#stack", label: "Stack", icon: "grid" },
 ];
 
 const STACK = ["SLH-DSA-SHA2-128s", "ENS", "Uniswap v4", "ERC-1271", "ERC-8004", "CREATE2", "Sepolia", "MITRE ATLAS"];
@@ -56,15 +56,12 @@ export default function Landing() {
                   {NAV.map((n) => (
                     <Link key={n.label} href={n.href}>
                       {n.label}
-                      <span className="ticks">{n.ticks}</span>
+                      <Icon name={n.icon} size={13} className="nav-icon" />
                     </Link>
                   ))}
                   <Link href="/dashboard" className="is-primary !min-w-[150px]">
                     Launch app
-                    <span className="ticks">↗</span>
-                  </Link>
-                  <Link href="/create" aria-label="Create wallet" className="!min-w-0 !px-2">
-                    <Icon name="arrow-right" size={14} />
+                    <Icon name="arrow-up-right" size={14} className="nav-icon" />
                   </Link>
                 </nav>
                 <Link href="/dashboard" className="btn btn-primary lg:hidden">

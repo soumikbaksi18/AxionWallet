@@ -1,0 +1,109 @@
+import { isAddress, isHex } from 'viem';
+import { z } from 'zod';
+
+/** `KEY=` in .env arrives as ''. Treat it as not set. */
+const optional = () =>
+  z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v ? v : undefined));
+
+/** A setting with a default, where an empty value means the default too. */
+const withDefault = (fallback: string) =>
+  z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => v || fallback);
+
+const address = (fallback: string) =>
+  withDefault(fallback).refine(
+    (v) => isAddress(v, { strict: false }),
+    'must be an address',
+  );
+
+/**
+ * Every setting the backend reads, validated at startup. Secrets have no defaults in
+ * production; in development missing ones come from data/dev-secrets.json (see secrets.ts).
+ */
+export const envSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(['development', 'test', 'production'])
+      .default('development'),
+    PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
+    CORS_ORIGINS: z.string().default('http://localhost:3000'),
+    DATABASE_FILE: z.string().default('data/axion.db'),
+
+    JWT_SECRET: optional(),
+    /** base64 of 32 random bytes: encrypts users' LLM keys at rest. */
+    KEY_ENCRYPTION_KEY: optional(),
+
+    /** Host of the web app, shown in the sign-in message the owner signs. */
+    AUTH_DOMAIN: z.string().default('localhost:3000'),
+    CHAIN_ID: z.coerce.number().int().default(11_155_111),
+    /** From contracts/script/Deploy.s.sol. Until then accounts get placeholder addresses. */
+    FACTORY_ADDRESS: address('0x0000000000000000000000000000000000000f00'),
+    ACCOUNT_IMPLEMENTATION: address(
+      '0x0000000000000000000000000000000000000a00',
+    ),
+    USDC_ADDRESS: address('0x1c7d4b196cb0c7b01d743fbc6116a902379c7238'),
+    WETH_ADDRESS: address('0xfff9976782d46cc05630d1f6ebab18b2324d6b14'),
+    POOL_ID: withDefault(`0x${'00'.repeat(32)}`).refine(
+      (v) => isHex(v) && v.length === 66,
+      'must be 32 bytes of hex',
+    ),
+
+    /** The server's own model, used by agents whose owner added no key. */
+    LLM_PROVIDER: z
+      .enum(['deepseek', 'sarvam', 'openai', 'anthropic'])
+      .default('deepseek'),
+    LLM_MODEL: optional(),
+    DEEPSEEK_API_KEY: optional(),
+    DEEPSEEK_BASE_URL: z.string().url().default('https://api.deepseek.com'),
+    SARVAM_API_KEY: optional(),
+    SARVAM_BASE_URL: z.string().url().default('https://api.sarvam.ai/v2'),
+    OPENAI_API_KEY: optional(),
+    ANTHROPIC_API_KEY: optional(),
+    /** Model calls per account per UTC day on the server's own key. */
+    DEMO_LLM_CALLS_PER_DAY: z.coerce.number().int().min(0).default(40),
+
+    NEWSAPI_KEY: optional(),
+    MARKET_API_URL: z.string().url().default('https://data-api.binance.vision'),
+    MARKET_SYMBOL: z.string().default('ETHUSDC'),
+    /** Runs the paper-trading loop. Off in tests, which drive ticks by hand. */
+    TRADER_ENABLED: z.stringbool().default(true),
+
+    OBSERVE_APP_KEY: optional(),
+    OBSERVE_APP_SECRET: optional(),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV !== 'production') return;
+    if (!env.JWT_SECRET)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['JWT_SECRET'],
+        message: 'required in production',
+      });
+    if (!env.KEY_ENCRYPTION_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['KEY_ENCRYPTION_KEY'],
+        message: 'required in production',
+      });
+    }
+  });
+
+export type Env = z.infer<typeof envSchema>;
+
+export function validateEnv(raw: Record<string, unknown>): Env {
+  const parsed = envSchema.safeParse(raw);
+  if (!parsed.success) {
+    const lines = parsed.error.issues.map(
+      (i) => `  ${i.path.join('.')}: ${i.message}`,
+    );
+    throw new Error(`Invalid environment:\n${lines.join('\n')}`);
+  }
+  return parsed.data;
+}

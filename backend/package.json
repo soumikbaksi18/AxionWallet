@@ -22,11 +22,25 @@
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.100",
+    "@axion/shared": "file:../shared",
+    "@libsql/client": "^0.18.0",
+    "@nestjs/ai": "^1.0.0",
+    "@nestjs/authentication": "^1.0.0",
     "@nestjs/common": "^12.0.1",
+    "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.0.1",
+    "@nestjs/drizzle": "^0.0.2",
+    "@nestjs/observe": "^0.3.30",
     "@nestjs/platform-express": "^12.0.1",
+    "@nestjs/resilience": "^1.0.0",
+    "@nestjs/schedule": "^12.0.4",
+    "ai": "^7.1.1",
+    "drizzle-orm": "^1.0.0-rc.6",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "viem": "^2.58.10",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",
@@ -37,6 +51,7 @@
     "@types/node": "^24.0.0",
     "@types/supertest": "^7.0.0",
     "@vitest/coverage-v8": "^4.1.2",
+    "drizzle-kit": "^1.0.0-rc.6",
     "oxlint": "^1.58.0",
     "oxlint-tsgolint": "^7.0.2001",
     "prettier": "^3.4.2",

@@ -146,10 +146,10 @@ export default function VerifyPage() {
         </Link>
         <nav className="segnav">
           <Link href="/">
-            Home <span className="ticks">·</span>
+            Home <Icon name="arrow-left" size={13} className="nav-icon" />
           </Link>
           <Link href="/dashboard" className="is-primary">
-            Launch app <span className="ticks">↗</span>
+            Launch app <Icon name="arrow-up-right" size={14} className="nav-icon" />
           </Link>
         </nav>
       </header>
