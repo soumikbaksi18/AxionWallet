@@ -12,6 +12,7 @@ import {
 } from "viem";
 import { erc20Abi, scoreBondAbi } from "./abi.js";
 import { nodeOf } from "./ens.js";
+import { rejectCodeFromId } from "./policy.js";
 import type { Call } from "./operations.js";
 
 /**
@@ -69,6 +70,11 @@ export type ScoreInputs = {
   /** Gas used by every transaction that carried one of the agent's events. */
   gasUsed: bigint;
   prices: ScorePrice[];
+  evidence?: {
+    rejectionsByCode: Record<string, number>;
+    feesWei: bigint;
+    transactionHashes: Hex[];
+  };
 };
 
 export type Score = {
@@ -299,9 +305,20 @@ export async function collectScoreInputs(s: ScoreSource, name: string, b1: bigin
     ),
   ]);
 
-  const hashes = [...new Set([...executed, ...rejected, ...reported].map((l) => l.transactionHash!))];
+  const hashes = [...new Set([...executed, ...rejected, ...reported].map((l) => l.transactionHash!))].sort();
   let gasUsed = 0n;
-  for (const hash of hashes) gasUsed += (await s.client.getTransactionReceipt({ hash })).gasUsed;
+  let feesWei = 0n;
+  for (const hash of hashes) {
+    const receipt = await s.client.getTransactionReceipt({ hash });
+    gasUsed += receipt.gasUsed;
+    feesWei += receipt.gasUsed * receipt.effectiveGasPrice;
+  }
+  const rejectionsByCode: Record<string, number> = {};
+  for (const rejection of rejected) {
+    const code = Number(rejection.args.code);
+    const label = rejectCodeFromId(code) ?? `CODE_${code}`;
+    rejectionsByCode[label] = (rejectionsByCode[label] ?? 0) + 1;
+  }
 
   return {
     agent,
@@ -322,6 +339,7 @@ export async function collectScoreInputs(s: ScoreSource, name: string, b1: bigin
     })),
     rejections: rejected.length,
     gasUsed,
+    evidence: { rejectionsByCode, feesWei, transactionHashes: hashes },
     prices: priceLogs.map((l) => ({ block: l.blockNumber!, logIndex: l.logIndex!, usdPrice: l.args.usdPrice! })),
   };
 }
