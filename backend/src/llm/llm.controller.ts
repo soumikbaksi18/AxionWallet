@@ -46,6 +46,8 @@ export class LlmController {
       demo: {
         available: !!this.models.demo,
         model: this.models.demo?.label ?? null,
+        defaultModel: this.models.server.defaultId,
+        models: await this.models.server.list(),
         ...(await this.models.demoUsage(owner.address)),
       },
     };

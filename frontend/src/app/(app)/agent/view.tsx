@@ -1,9 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FeedDetail, FeedRow } from "@/components/app/feed";
+import { FeedDetail } from "@/components/app/feed";
+import { ModelPicker } from "@/components/app/model-picker";
+import { ActivityPanel, MarketStrip, PnlCard, TickerTape } from "@/components/app/trading";
+import { TvChart } from "@/components/app/tv-chart";
 import { Orb } from "@/components/fx/orb";
-import { HexStream, Meter, Stat } from "@/components/ui/bits";
+import { HexStream, Stat } from "@/components/ui/bits";
 import { Icon } from "@/components/ui/icon";
 import { changeAgent, DEFAULT_CONFIG, goLive, type RecordChange, type SignContext } from "@/lib/agents";
 import { api, stream } from "@/lib/api";
@@ -11,7 +14,7 @@ import type { CallLine } from "@/lib/batch";
 import { useApi, useSigner } from "@/lib/hooks";
 import { short } from "@/lib/pq";
 import { useSession } from "@/lib/session";
-import { usd, useAxion } from "@/lib/store";
+import { useAxion } from "@/lib/store";
 import type {
   AccountInfo,
   Agent,
@@ -20,8 +23,11 @@ import type {
   ChainConfig,
   Decision,
   LlmKey,
+  MarketOverview,
   ModelRef,
+  NewsSnapshot,
   Page,
+  Position,
   Providers,
 } from "@/lib/types";
 
@@ -52,13 +58,17 @@ export default function AgentPage() {
   const fallbackId = agents.find((a) => a.status !== "revoked")?.id ?? agents[0]?.id ?? null;
   const currentId = selectedId ?? fallbackId;
   const detail = useApi<AgentDetail>(currentId ? `/agents/${currentId}` : null, { every: 10_000 });
-  const decisions = useApi<Page<Decision>>(currentId ? `/agents/${currentId}/decisions?limit=12` : null, { every: 30_000 });
+  const decisions = useApi<Page<Decision>>(currentId ? `/agents/${currentId}/decisions?limit=40` : null, { every: 30_000 });
+  const positions = useApi<Position[]>(currentId ? `/agents/${currentId}/positions` : null, { every: 15_000 });
+  const market = useApi<MarketOverview>("/market/overview", { every: 10_000 });
+  const news = useApi<NewsSnapshot>("/market/news", { every: 300_000 });
   const [selectedDecision, setSelectedDecision] = useState<Decision | null>(null);
   const agent = detail.data && detail.data.id === currentId ? detail.data : null;
-  const showCreate = creating || (list.data !== null && agents.length === 0);
+  const showCreate = creating;
 
   const reloadDetail = detail.reload;
   const reloadDecisions = decisions.reload;
+  const reloadPositions = positions.reload;
   const reloadList = list.reload;
 
   // Live updates for the selected agent.
@@ -70,11 +80,12 @@ export default function AgentPage() {
       () => {
         reloadDetail();
         reloadDecisions();
+        reloadPositions();
       },
       ctl.signal,
     );
     return () => ctl.abort();
-  }, [currentId, reloadDetail, reloadDecisions]);
+  }, [currentId, reloadDetail, reloadDecisions, reloadPositions]);
 
   // The verifier page shows the live agent from this cache.
   useEffect(() => {
@@ -143,199 +154,215 @@ export default function AgentPage() {
   const orbState = busy || pending ? "signing" : agent && (agent.status === "active" || agent.status === "paused") ? agent.status : "idle";
   const cfg = agent?.config;
 
+  const liveHint = !chain.data?.live ? "No chain connected on the server" : !info.data?.deployed ? "Deploy your account first" : null;
+
   return (
-    <div className="mx-auto grid max-w-[1320px] gap-8 lg:grid-cols-[1.1fr_1fr]">
-      <section className="rise relative flex min-h-[560px] flex-col">
-        <div className="flex flex-wrap items-center gap-2">
-          {agents.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              onClick={() => {
-                setSelectedId(a.id);
-                setCreating(false);
-                setEditing(false);
-              }}
-              className={`chip ${a.id === currentId && !showCreate ? "chip-blue" : ""}`}
-            >
-              <span className={`dot ${a.status === "active" ? "dot-pulse text-[var(--cyan)]" : a.status === "revoked" ? "text-[#ff8aa6]" : ""}`} />
-              {a.name}
-              <span className="text-white/40">{a.mode}</span>
-            </button>
-          ))}
-          <button type="button" className="chip" onClick={() => setCreating(true)}>
-            <Icon name="plus" size={12} /> New agent
-          </button>
-        </div>
-
-        <p className="eyebrow mt-8">Agent</p>
-        <h1 className="display mt-4 text-[clamp(38px,4.6vw,66px)]">
-          {agent?.mode === "live" && agent.status !== "revoked" ? (
-            <>
-              Trading under <span className="serif">your rules.</span>
-            </>
-          ) : (
-            <>
-              Give it a key. <span className="serif">Keep the leash.</span>
-            </>
-          )}
-        </h1>
-        <p className="mono mt-4 text-[13px] text-white/55">
-          {agent?.mode === "live" ? ensName : agent ? `${agent.name} · paper trading` : ensName}
-        </p>
-
-        <div className="relative mt-4 grid flex-1 place-items-center overflow-hidden">
-          <Orb
-            size={190}
-            state={orbState}
-            labels={
-              cfg
-                ? [
-                    { text: `$${cfg.dailyCapUsd} / day`, x: -34, y: -30 },
-                    { text: `$${cfg.allocationUsd} allocation`, x: 34, y: -24 },
-                    { text: `${cfg.maxSlippageBps / 100}% max slippage`, x: -32, y: 32 },
-                    { text: `${cfg.maxActionsPerHour} trades / h`, x: 33, y: 34 },
-                  ]
-                : [
-                    { text: "$50 / day", x: -34, y: -30 },
-                    { text: "USDC ⇄ WETH", x: 34, y: -24 },
-                    { text: "1% max slippage", x: -32, y: 32 },
-                    { text: "7-day mandate", x: 33, y: 34 },
-                  ]
-            }
-          />
-          {agent ? (
-            <span
-              className={`chip absolute top-4 right-4 ${agent.status === "active" ? "chip-ok" : agent.status === "revoked" ? "chip-bad" : "chip-warn"}`}
-            >
-              <span className={`dot ${agent.status === "active" ? "dot-pulse" : ""}`} />
-              {agent.mode === "live" ? `axion.status = ${agent.status}` : `paper · ${agent.status}`}
-            </span>
-          ) : null}
-        </div>
-
-        {agent?.state.pausedReason && agent.status === "paused" ? (
-          <p className="mb-3 text-[12.5px] text-[#ffb07a]">Paused: {agent.state.pausedReason}</p>
-        ) : null}
-        {error ? (
-          <p className="mb-3 text-[13px] text-[#ff8aa6]" role="alert">
-            {error}
-          </p>
-        ) : null}
-
-        {agent && !showCreate ? (
-          <Actions
-            agent={agent}
-            busy={busy}
-            canGoLive={!!signCtx}
-            liveHint={
-              !chain.data?.live
-                ? "No chain connected on the server"
-                : !info.data?.deployed
-                  ? "Deploy your account first"
-                  : null
-            }
-            confirmKill={confirmKill}
-            setConfirmKill={setConfirmKill}
-            onPlan={() => act("Planning…", () => api(`/agents/${agent.id}/plan`, { body: {} }))}
-            onStartPaper={() => change("Starting…", { status: "active" })}
-            onGoLive={() => act("Going live…", () => goLive(agent, signCtx!))}
-            onPause={() => change("Pausing…", { status: "paused" })}
-            onResume={() => change("Resuming…", { status: "active" })}
-            onKill={() => change("Killing…", { status: "revoked" })}
-            onEdit={() => setEditing(true)}
-          />
-        ) : null}
-      </section>
-
-      <section className="flex flex-col gap-6">
-        {pending ? (
-          <div className="panel rise">
-            <div className="panel-head">
-              <p className="text-[14px]">Sign with your owner key</p>
-              <span className="mono text-[11px] text-white/40">{ensName}</span>
-            </div>
-            <div className="p-5">
-              <p className="text-[12.5px] text-white/55">
-                Checked in this browser: every call writes only this agent&apos;s ENS records.
-              </p>
-              <dl className="mono mt-4 grid gap-0 text-[12px]">
-                {pending.lines.map((l, i) => (
-                  <div key={i} className="grid grid-cols-[130px_1fr] gap-3 rounded-md px-3 py-2.5 odd:bg-white/[0.02]">
-                    <dt className="text-white/50">{l.record}</dt>
-                    <dd className="break-all text-white/85">{l.value}</dd>
-                  </div>
-                ))}
-              </dl>
-              {signer.progress !== null ? (
-                <div className="mt-5">
-                  <HexStream progress={signer.progress} seed={signer.seed} />
-                  <p className="shimmer mt-3 text-[12.5px]">Signing, then the relayer sends it…</p>
-                </div>
-              ) : (
-                <div className="mt-5 flex gap-[3px]">
-                  <button type="button" className="btn btn-primary btn-lg flex-1" onClick={() => void signPending()}>
-                    Sign with SLH-DSA <Icon name="key" size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-dark btn-lg"
-                    onClick={() => {
-                      pending.reject(new Error("cancelled"));
-                      setPending(null);
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        ) : null}
-
-        {showCreate ? (
-          <CreateAgent
-            onCancel={agents.length ? () => setCreating(false) : undefined}
-            onCreated={async (a) => {
-              setCreating(false);
-              setSelectedId(a.id);
-              await act("Planning…", () => api(`/agents/${a.id}/plan`, { body: {} }));
-            }}
-          />
-        ) : null}
-
-        {agent && editing ? (
-          <MandateEditor
-            config={agent.config}
-            live={agent.mode === "live"}
-            onCancel={() => setEditing(false)}
-            onSave={(config) => change("Updating mandate…", { config })}
-          />
-        ) : null}
-
-        {agent && !showCreate ? (
+    <div className="mx-auto grid w-full max-w-[1480px] min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+      <MarketStrip
+        market={market.data}
+        news={news.data}
+        right={
           <>
-            <Performance agent={agent} />
-            {agent.plan ? <PlanPanel agent={agent} /> : null}
-            <Records agent={agent} ensName={ensName} />
-            <div className="panel rise overflow-hidden">
-              <div className="panel-head">
-                <p className="text-[14px]">Decisions</p>
-                {agent.status === "active" ? (
-                  <span className="chip chip-ok !h-5 !text-[10.5px]">
-                    <span className="dot dot-pulse" /> streaming
-                  </span>
-                ) : null}
-              </div>
-              {decisions.data?.items.length ? (
-                decisions.data.items.map((d) => <FeedRow key={d.id} item={d} onSelect={setSelectedDecision} />)
-              ) : (
-                <p className="px-5 py-8 text-center text-[13px] text-white/45">Nothing yet.</p>
-              )}
-            </div>
+            {agents.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => {
+                  setSelectedId(a.id);
+                  setEditing(false);
+                }}
+                className={`chip ${a.id === currentId ? "chip-blue" : ""}`}
+              >
+                <span className={`dot ${a.status === "active" ? "dot-pulse text-[var(--cyan)]" : a.status === "revoked" ? "text-[#ff8aa6]" : ""}`} />
+                {a.name}
+                <span className="text-white/40">{a.mode}</span>
+              </button>
+            ))}
+            <button type="button" className="btn btn-primary !h-9 !px-4 !text-[13px]" onClick={() => setCreating(true)}>
+              <Icon name="plus" size={13} /> New agent
+            </button>
           </>
-        ) : null}
-      </section>
+        }
+      />
+
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <div className="grid min-w-0 content-start gap-5">
+          <div className="panel rise h-[clamp(420px,62vh,640px)] overflow-hidden p-1.5">
+            {/* Mount once the agent (and so the timeframe and strategy) is known: each remount reloads the widget. */}
+            {list.data !== null && (!currentId || agent) ? (
+              <TvChart symbol={market.data?.pair?.tvSymbol ?? "BINANCE:ETHUSDC"} timeframe={agent?.timeframe ?? "1h"} strategy={agent?.plan?.strategy} />
+            ) : (
+              <div className="grid h-full place-items-center text-[13px] text-white/40">Loading chart…</div>
+            )}
+          </div>
+          <ActivityPanel agent={agent} decisions={decisions.data} positions={positions.data} news={news.data} onSelect={setSelectedDecision} />
+          {agent ? <Records agent={agent} ensName={ensName} /> : null}
+        </div>
+
+        <aside className="grid min-w-0 content-start gap-5">
+          {pending ? (
+            <div className="panel rise">
+              <div className="panel-head">
+                <p className="text-[14px]">Sign with your owner key</p>
+                <span className="mono text-[11px] text-white/40">{ensName}</span>
+              </div>
+              <div className="p-5">
+                <p className="text-[12.5px] text-white/55">
+                  Checked in this browser: every call writes only this agent&apos;s ENS records.
+                </p>
+                <dl className="mono mt-4 grid gap-0 text-[12px]">
+                  {pending.lines.map((l, i) => (
+                    <div key={i} className="grid grid-cols-[130px_1fr] gap-3 rounded-md px-3 py-2.5 odd:bg-white/[0.02]">
+                      <dt className="text-white/50">{l.record}</dt>
+                      <dd className="break-all text-white/85">{l.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {signer.progress !== null ? (
+                  <div className="mt-5">
+                    <HexStream progress={signer.progress} seed={signer.seed} />
+                    <p className="shimmer mt-3 text-[12.5px]">Signing, then the relayer sends it…</p>
+                  </div>
+                ) : (
+                  <div className="mt-5 flex gap-[3px]">
+                    <button type="button" className="btn btn-primary btn-lg flex-1" onClick={() => void signPending()}>
+                      Sign with SLH-DSA <Icon name="key" size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-dark btn-lg"
+                      onClick={() => {
+                        pending.reject(new Error("cancelled"));
+                        setPending(null);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          <section className="panel rise relative overflow-hidden px-5 pt-5 pb-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="eyebrow">Agent</p>
+                <p className="mt-2 truncate text-[18px] tracking-[-0.02em]">
+                  {agent?.mode === "live" && agent.status !== "revoked" ? (
+                    <>
+                      Trading under <span className="serif">your rules.</span>
+                    </>
+                  ) : (
+                    <>
+                      Give it a key. <span className="serif">Keep the leash.</span>
+                    </>
+                  )}
+                </p>
+                <p className="mono mt-1 truncate text-[11.5px] text-white/50">{agent?.mode === "live" ? ensName : agent ? `${agent.name} · paper trading` : ensName}</p>
+              </div>
+              {agent ? (
+                <span className={`chip shrink-0 ${agent.status === "active" ? "chip-ok" : agent.status === "revoked" ? "chip-bad" : "chip-warn"}`}>
+                  <span className={`dot ${agent.status === "active" ? "dot-pulse" : ""}`} />
+                  {agent.mode === "live" ? `axion.status = ${agent.status}` : `paper · ${agent.status}`}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="relative -mx-5 grid place-items-center overflow-hidden">
+              <Orb
+                size={128}
+                state={orbState}
+                labels={
+                  cfg
+                    ? [
+                        { text: `$${cfg.dailyCapUsd} / day`, x: -34, y: -30 },
+                        { text: `$${cfg.allocationUsd} allocation`, x: 34, y: -24 },
+                        { text: `${cfg.maxSlippageBps / 100}% max slippage`, x: -32, y: 32 },
+                        { text: `${cfg.maxActionsPerHour} trades / h`, x: 33, y: 34 },
+                      ]
+                    : [
+                        { text: "$50 / day", x: -34, y: -30 },
+                        { text: "USDC ⇄ WETH", x: 34, y: -24 },
+                        { text: "1% max slippage", x: -32, y: 32 },
+                        { text: "7-day mandate", x: 33, y: 34 },
+                      ]
+                }
+              />
+            </div>
+
+            {agent?.state.pausedReason && agent.status === "paused" ? (
+              <p className="mb-3 text-[12.5px] text-[#ffb07a]">Paused: {agent.state.pausedReason}</p>
+            ) : null}
+            {error ? (
+              <p className="mb-3 text-[13px] text-[#ff8aa6]" role="alert">
+                {error}
+              </p>
+            ) : null}
+
+            {agent ? (
+              <Actions
+                agent={agent}
+                busy={busy}
+                canGoLive={!!signCtx}
+                liveHint={liveHint}
+                confirmKill={confirmKill}
+                setConfirmKill={setConfirmKill}
+                onPlan={() => act("Planning…", () => api(`/agents/${agent.id}/plan`, { body: {} }))}
+                onStartPaper={() => change("Starting…", { status: "active" })}
+                onGoLive={() => act("Going live…", () => goLive(agent, signCtx!))}
+                onPause={() => change("Pausing…", { status: "paused" })}
+                onResume={() => change("Resuming…", { status: "active" })}
+                onKill={() => change("Killing…", { status: "revoked" })}
+                onEdit={() => setEditing(true)}
+              />
+            ) : list.data !== null ? (
+              <button type="button" className="btn btn-primary btn-lg w-full" onClick={() => setCreating(true)}>
+                Configure your first agent <Icon name="arrow-right" size={14} />
+              </button>
+            ) : null}
+          </section>
+
+          {agent && editing ? (
+            <MandateEditor
+              config={agent.config}
+              live={agent.mode === "live"}
+              onCancel={() => setEditing(false)}
+              onSave={(config) => change("Updating mandate…", { config })}
+            />
+          ) : null}
+
+          {agent ? (
+            <>
+              <PnlCard agent={agent} />
+              {agent.plan ? <PlanPanel agent={agent} /> : null}
+            </>
+          ) : null}
+        </aside>
+      </div>
+
+      {market.data?.tape.length ? (
+        <div className="sticky bottom-3 z-20 min-w-0 overflow-hidden">
+          <TickerTape tape={market.data.tape} />
+        </div>
+      ) : null}
+
+      {showCreate ? (
+        <ConfigureModal
+          news={news.data}
+          liveHint={signCtx ? null : liveHint ?? "Connect to the chain"}
+          onClose={() => {
+            setCreating(false);
+            reloadList();
+            reloadDetail();
+          }}
+          onCreated={(a) => {
+            setSelectedId(a.id);
+            reloadList();
+          }}
+          onGoLive={(a) => void act("Going live…", () => goLive(a, signCtx!))}
+        />
+      ) : null}
       {selectedDecision ? <FeedDetail item={selectedDecision} onClose={() => setSelectedDecision(null)} /> : null}
     </div>
   );
@@ -415,91 +442,229 @@ function Actions(p: {
   );
 }
 
-function CreateAgent({ onCreated, onCancel }: { onCreated: (a: Agent) => Promise<void>; onCancel?: () => void }) {
+function ConfigureModal({
+  news,
+  liveHint,
+  onClose,
+  onCreated,
+  onGoLive,
+}: {
+  news: NewsSnapshot | null;
+  liveHint: string | null;
+  onClose: () => void;
+  onCreated: (a: Agent) => void;
+  onGoLive: (a: AgentDetail) => void;
+}) {
   const keys = useApi<LlmKey[]>("/llm/keys");
   const providers = useApi<Providers>("/llm/providers");
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [name, setName] = useState("Trader");
   const [timeframe, setTimeframe] = useState<(typeof TIMEFRAMES)[number]>("1h");
   const [model, setModel] = useState<ModelRef>({ kind: "demo" });
   const [config, setConfig] = useState<AgentConfig>(() => DEFAULT_CONFIG(Date.now()));
   const [days, setDays] = useState(7);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [agent, setAgent] = useState<AgentDetail | null>(null);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onClose]);
+
+  async function run(label: string, work: () => Promise<void>) {
+    setBusy(label);
     setError(null);
     try {
-      const agent = await api<Agent>("/agents", {
-        body: { name, timeframe, model, config: { ...config, expiresAt: Date.now() + days * DAY } },
-      });
-      await onCreated(agent);
+      await work();
     } catch (err) {
       setError((err as Error).message);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  const demo = providers.data?.demo;
+  // Step 1 -> 2: create the agent, have the model plan it, show the signal and its backtest.
+  const getSignal = () =>
+    run("Reading the market and asking the model…", async () => {
+      const created =
+        agent ??
+        (await api<Agent>("/agents", {
+          body: { name, timeframe, model, config: { ...config, expiresAt: Date.now() + days * DAY } },
+        }));
+      onCreated(created);
+      await api(`/agents/${created.id}/plan`, { body: {} });
+      setAgent(await api<AgentDetail>(`/agents/${created.id}`));
+      setStep(2);
+    });
+
+  const startPaper = () =>
+    run("Starting…", async () => {
+      await api(`/agents/${agent!.id}/start`, { body: { mode: "paper" } });
+      onClose();
+    });
+
+  const steps = ["Configure", "AI signal", "Run"] as const;
   return (
-    <form onSubmit={submit} className="panel rise">
-      <div className="panel-head">
-        <p className="text-[14px]">New agent</p>
-        <span className="mono text-[11px] text-white/40">USDC ⇄ WETH · Uniswap v4</span>
-      </div>
-      <div className="grid gap-6 p-5">
-        <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-          <input className="field" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} aria-label="Name" />
-          <div className="seg">
-            {TIMEFRAMES.map((t) => (
-              <button key={t} type="button" aria-pressed={timeframe === t} onClick={() => setTimeframe(t)}>
-                {t}
-              </button>
-            ))}
-          </div>
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm" onClick={() => !busy && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label="Configure agent" className="panel rise w-full max-w-[980px]" onClick={(e) => e.stopPropagation()}>
+        <div className="panel-head">
+          <p className="text-[15px]">Configure agent</p>
+          <button type="button" className="text-white/50 transition hover:text-white" onClick={onClose} disabled={!!busy} aria-label="Close">
+            <Icon name="x" size={16} />
+          </button>
         </div>
-        <label className="grid gap-2">
-          <span className="text-[13.5px]">Model</span>
-          <select
-            className="field"
-            value={model.kind === "demo" ? "demo" : model.keyId}
-            onChange={(e) => setModel(e.target.value === "demo" ? { kind: "demo" } : { kind: "key", keyId: e.target.value })}
-          >
-            <option value="demo">
-              {demo?.available ? `Server model · ${demo.model} (${demo.used ?? 0}/${demo.limit ?? "–"} today)` : "Rules only (no server model)"}
-            </option>
-            {(keys.data ?? []).map((k) => (
-              <option key={k.id} value={k.id}>
-                Your key · {k.provider}/{k.model}
-              </option>
-            ))}
-          </select>
-          <span className="text-[12px] text-white/40">Add your own model keys in Settings. The model picks the strategy; it never sees keys or calldata.</span>
-        </label>
-        <Slider label="Allocation" value={config.allocationUsd} min={50} max={2000} step={50} onChange={(v) => setConfig((c) => ({ ...c, allocationUsd: v, dailyCapUsd: Math.min(c.dailyCapUsd, v) }))} hint="The most the agent may have out at once." />
-        <Slider label="Daily cap" value={config.dailyCapUsd} min={10} max={Math.max(10, config.allocationUsd)} step={10} onChange={(v) => setConfig((c) => ({ ...c, dailyCapUsd: v }))} hint="The most a stolen agent key could spend in a day." />
-        <Segs label="Max slippage" options={SLIPS} value={config.maxSlippageBps} fmt={(s) => `${s / 100}%`} onChange={(v) => setConfig((c) => ({ ...c, maxSlippageBps: v }))} />
-        <Segs label="Expiry" options={EXPIRIES} value={days} fmt={(d) => `${d}d`} onChange={setDays} />
-        <Segs label="Trades per hour" options={[2, 6, 12]} value={config.maxActionsPerHour} fmt={(n) => `${n}`} onChange={(v) => setConfig((c) => ({ ...c, maxActionsPerHour: v }))} />
+        <ol className="flex items-center gap-3 px-6 pt-5">
+          {steps.map((label, i) => {
+            const n = (i + 1) as 1 | 2 | 3;
+            const done = n < step;
+            return (
+              <li key={label} className="flex flex-1 items-center gap-3 last:flex-none">
+                <span className="flex items-center gap-2">
+                  <span
+                    className={`grid size-6 place-items-center rounded-full text-[11.5px] ${
+                      n === step ? "bg-white text-black" : done ? "bg-[#2450ff] text-white" : "bg-white/[0.07] text-white/45"
+                    }`}
+                  >
+                    {done ? <Icon name="check" size={12} /> : n}
+                  </span>
+                  <span className={`text-[12.5px] ${n === step ? "text-white" : "text-white/45"}`}>{label}</span>
+                </span>
+                {i < steps.length - 1 ? <span className="h-px flex-1 bg-white/[0.08]" /> : null}
+              </li>
+            );
+          })}
+        </ol>
+
+        {step === 1 ? (
+          <div className="grid gap-8 p-6 lg:grid-cols-2">
+            <div className="grid content-start gap-6">
+              <p className="eyebrow">Parameters</p>
+              <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+                <input className="field" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} aria-label="Name" />
+                <div className="seg">
+                  {TIMEFRAMES.map((t) => (
+                    <button key={t} type="button" aria-pressed={timeframe === t} onClick={() => setTimeframe(t)}>
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-white/[0.02] px-4 py-3">
+                <span className="text-[13.5px]">Asset</span>
+                <span className="mono text-[12.5px] text-white/75">ETH/USDC · spot · Uniswap v4</span>
+              </div>
+              <div className="grid gap-2">
+                <span className="text-[13.5px]">Model</span>
+                <ModelPicker value={model} onChange={setModel} providers={providers.data} keys={keys.data} />
+                <span className="text-[12px] text-white/40">The model picks the strategy; it never sees keys or calldata.</span>
+              </div>
+              <div className="flex items-start justify-between gap-4 rounded-lg border border-white/[0.06] bg-white/[0.02] px-4 py-3">
+                <div>
+                  <p className="text-[13.5px]">News sentiment</p>
+                  <p className="mt-1 text-[12px] text-white/45">
+                    {news && news.source !== "none"
+                      ? `${news.count} headlines scored now: ${news.label}. Fed to the model as untrusted data.`
+                      : "No news source on the server."}
+                  </p>
+                </div>
+                <span className={`chip shrink-0 ${news?.label === "bullish" ? "chip-ok" : news?.label === "bearish" ? "chip-bad" : ""}`}>{news?.label ?? "—"}</span>
+              </div>
+            </div>
+            <div className="grid content-start gap-6">
+              <p className="eyebrow">Mandate · enforced on-chain</p>
+              <Slider label="Allocation" value={config.allocationUsd} min={50} max={2000} step={50} onChange={(v) => setConfig((c) => ({ ...c, allocationUsd: v, dailyCapUsd: Math.min(c.dailyCapUsd, v) }))} hint="The most the agent may have out at once." />
+              <Slider label="Daily cap" value={config.dailyCapUsd} min={10} max={Math.max(10, config.allocationUsd)} step={10} onChange={(v) => setConfig((c) => ({ ...c, dailyCapUsd: v }))} hint="The most a stolen agent key could spend in a day." />
+              <Segs label="Max slippage" options={SLIPS} value={config.maxSlippageBps} fmt={(s) => `${s / 100}%`} onChange={(v) => setConfig((c) => ({ ...c, maxSlippageBps: v }))} />
+              <Segs label="Expiry" options={EXPIRIES} value={days} fmt={(d) => `${d}d`} onChange={setDays} />
+              <Segs label="Trades per hour" options={[2, 6, 12]} value={config.maxActionsPerHour} fmt={(n) => `${n}`} onChange={(v) => setConfig((c) => ({ ...c, maxActionsPerHour: v }))} />
+              <p className="text-[12px] leading-relaxed text-white/40">
+                Stops and take-profits are set from volatility (ATR) by the plan; the contract rejects anything outside this mandate.
+              </p>
+            </div>
+          </div>
+        ) : null}
+
+        {step === 2 && agent?.plan ? (
+          <div className="p-6">
+            <PlanPanel agent={agent} wide />
+          </div>
+        ) : null}
+
+        {step === 3 && agent ? (
+          <div className="grid gap-5 p-6">
+            <dl className="mono grid gap-0 text-[12.5px]">
+              {(
+                [
+                  ["agent", `${agent.name} · ${agent.timeframe}`],
+                  ["strategy", agent.plan ? `${agent.plan.strategy.replace(/_/g, " ")} · confidence ${agent.plan.confidence}` : "—"],
+                  ["model", agent.plan?.source === "llm" ? agent.plan.model : "rule-based"],
+                  ["mandate", `$${agent.config.dailyCapUsd}/day · $${agent.config.allocationUsd} · ${agent.config.maxSlippageBps / 100}% · ${agent.config.maxActionsPerHour}/h`],
+                  ["pair", "ETH/USDC on Uniswap v4"],
+                ] as const
+              ).map(([k, v]) => (
+                <div key={k} className="grid grid-cols-[120px_1fr] gap-3 rounded-md px-3 py-2.5 odd:bg-white/[0.02]">
+                  <dt className="text-white/45">{k}</dt>
+                  <dd className="text-white/85">{v}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="text-[12.5px] leading-relaxed text-white/50">
+              Paper trading simulates fills at the live price. Going live creates the agent&apos;s ENS name and records with one SLH-DSA
+              signature; after that every trade is checked by the contract.
+            </p>
+          </div>
+        ) : null}
+
         {error ? (
-          <p className="text-[13px] text-[#ff8aa6]" role="alert">
+          <p className="px-6 pb-3 text-[13px] text-[#ff8aa6]" role="alert">
             {error}
           </p>
         ) : null}
-        <div className="flex gap-[3px]">
-          <button type="submit" disabled={busy || !name.trim()} className="btn btn-primary btn-lg flex-1">
-            {busy ? "Creating and planning…" : "Create and plan"} <Icon name="arrow-right" size={14} />
-          </button>
-          {onCancel ? (
-            <button type="button" className="btn btn-dark btn-lg" onClick={onCancel}>
-              Cancel
+        <div className="flex flex-wrap items-center justify-end gap-[3px] border-t border-white/[0.06] px-6 py-4">
+          {busy ? <p className="shimmer mr-auto text-[13px]">{busy}</p> : null}
+          {step > 1 && !busy ? (
+            <button type="button" className="btn btn-dark btn-lg mr-auto" onClick={() => setStep((s) => (s - 1) as 1 | 2)}>
+              <Icon name="arrow-left" size={14} /> Back
             </button>
           ) : null}
+          <button type="button" className="btn btn-dark btn-lg" onClick={onClose} disabled={!!busy}>
+            {agent ? "Close" : "Cancel"}
+          </button>
+          {step === 1 ? (
+            <button type="button" className="btn btn-primary btn-lg" disabled={!!busy || !name.trim()} onClick={() => void getSignal()}>
+              {agent ? "Re-plan" : "Get AI signal"} <Icon name="spark" size={14} />
+            </button>
+          ) : null}
+          {step === 2 ? (
+            <button type="button" className="btn btn-primary btn-lg" onClick={() => setStep(3)}>
+              Next <Icon name="arrow-right" size={14} />
+            </button>
+          ) : null}
+          {step === 3 && agent ? (
+            <>
+              <button type="button" className="btn btn-dark btn-lg" disabled={!!busy} onClick={() => void startPaper()}>
+                Start paper <Icon name="play" size={14} className="text-white/50" />
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                disabled={!!busy || !!liveHint}
+                title={liveHint ?? undefined}
+                onClick={() => {
+                  onClose();
+                  onGoLive(agent);
+                }}
+              >
+                Go live <Icon name="bolt" size={14} />
+              </button>
+            </>
+          ) : null}
         </div>
+        {step === 3 && liveHint ? <p className="px-6 pb-4 text-right text-[12px] text-white/40">Live trading: {liveHint.toLowerCase()}.</p> : null}
       </div>
-    </form>
+    </div>
   );
 }
 
@@ -550,46 +715,7 @@ function MandateEditor({
   );
 }
 
-function Performance({ agent }: { agent: AgentDetail }) {
-  const s = agent.stats;
-  const spent = Number(agent.state.ledger.spentToday) / 1e6;
-  const open = agent.openPosition;
-  return (
-    <div className="panel rise">
-      <div className="panel-head">
-        <p className="text-[14px]">Performance</p>
-        <span className="mono text-[11px] text-white/40">
-          {agent.mode} · {agent.timeframe}
-        </span>
-      </div>
-      <div className="grid grid-cols-2 gap-6 p-5 sm:grid-cols-4">
-        <Stat label="Equity" value={usd(s.equityUsd)} sub={`of ${usd(agent.config.allocationUsd, 0)}`} />
-        <Stat label="Realized" value={`${s.realizedPnlUsd >= 0 ? "+" : ""}${usd(s.realizedPnlUsd)}`} sub={`${s.trades} trades`} />
-        <Stat label="Win rate" value={`${s.winRatePct}%`} sub={`${s.wins} wins`} />
-        <Stat label="Open" value={open ? `${open.qty.toFixed(4)} ETH` : "flat"} sub={open ? `${s.unrealizedPnlUsd >= 0 ? "+" : ""}${usd(s.unrealizedPnlUsd)}` : "in USDC"} />
-      </div>
-      <div className="px-5 pb-5">
-        <div className="flex items-baseline justify-between">
-          <p className="eyebrow">Spent today</p>
-          <p className="mono tabular text-[12px] text-white/70">
-            {usd(spent)} / ${agent.config.dailyCapUsd}
-          </p>
-        </div>
-        <div className="mt-2.5">
-          <Meter value={spent} max={agent.config.dailyCapUsd} />
-        </div>
-        {open ? (
-          <p className="mono mt-4 text-[11.5px] text-white/45">
-            entry {open.entryPrice.toFixed(2)} · stop {open.stop.toFixed(2)} · take-profit {open.takeProfit.toFixed(2)}
-            {agent.markPrice ? ` · now ${agent.markPrice.toFixed(2)}` : ""}
-          </p>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function PlanPanel({ agent }: { agent: AgentDetail }) {
+function PlanPanel({ agent, wide = false }: { agent: AgentDetail; wide?: boolean }) {
   const p = agent.plan!;
   const b = p.backtest;
   return (
@@ -611,7 +737,7 @@ function PlanPanel({ agent }: { agent: AgentDetail }) {
         </div>
         <p className="eyebrow mt-6">Backtest · {b.bars} bars, costs included</p>
         <Spark points={b.equity} />
-        <div className="mt-4 grid grid-cols-3 gap-5 sm:grid-cols-6">
+        <div className={`mt-4 grid grid-cols-3 gap-5 ${wide ? "sm:grid-cols-6" : ""}`}>
           <Stat label="Return" value={`${b.totalReturnPct}%`} />
           <Stat label="Hold" value={`${b.buyHoldReturnPct}%`} />
           <Stat label="Max DD" value={`${b.maxDrawdownPct}%`} />
@@ -653,7 +779,7 @@ function Records({ agent, ensName }: { agent: AgentDetail; ensName: string }) {
     ["axion.pqkey", agent.agentPublicKey ? short(agent.agentPublicKey, 10, 8) : "generated when it goes live", "owner"],
     ["axion.policy", `$${agent.config.dailyCapUsd}/day · $${agent.config.allocationUsd} · ${agent.config.maxSlippageBps / 100}%`, "owner"],
     ["axion.status", live ? agent.status : "—", "owner"],
-    ["axion.model", agent.plan?.source === "llm" ? agent.plan.model : agent.model.kind === "demo" ? "server model" : "your key", "owner"],
+    ["axion.model", agent.plan?.source === "llm" ? agent.plan.model : agent.model.kind === "demo" ? (agent.model.model ?? "server model") : "your key", "owner"],
     ["axion.lastAction", live ? "written by the agent" : "—", "agent"],
   ];
   return (

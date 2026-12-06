@@ -11,6 +11,7 @@ import { PlannerService, PLAN_BARS } from '../brain/planner.service.js';
 import { PLAN_LIMITS } from '../brain/plan.schema.js';
 import type { AgentRow } from '../db/schema.js';
 import { LlmKeysRepository } from '../llm/llm-keys.repository.js';
+import { ServerModels } from '../llm/server-models.service.js';
 import type { Timeframe } from '../market/candles.js';
 import { MarketService } from '../market/market.service.js';
 import { freshBreakers, utcDay } from '../risk/risk.js';
@@ -53,6 +54,7 @@ export class AgentsService {
   constructor(
     private readonly repo: AgentsRepository,
     private readonly keys: LlmKeysRepository,
+    private readonly serverModels: ServerModels,
     private readonly planner: PlannerService,
     private readonly market: MarketService,
     private readonly trader: PaperTrader,
@@ -374,6 +376,14 @@ export class AgentsService {
   private async checkModel(account: string, model: ModelRef) {
     if (model.kind === 'key' && !(await this.keys.find(account, model.keyId)))
       throw new UnprocessableEntityException('No such model key');
+    if (
+      model.kind === 'demo' &&
+      model.model &&
+      !(await this.serverModels.isUsable(model.model))
+    )
+      throw new UnprocessableEntityException(
+        `The server's key cannot use ${model.model}`,
+      );
   }
 
   private mutate(

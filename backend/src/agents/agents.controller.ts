@@ -49,7 +49,10 @@ const checkExpiry = (v: number) =>
   v > Date.now() + 3_600_000 && v < Date.now() + 90 * DAY_MS;
 
 const modelSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('demo') }),
+  z.object({
+    kind: z.literal('demo'),
+    model: z.string().trim().min(1).max(120).optional(),
+  }),
   z.object({ kind: z.literal('key'), keyId: z.uuid() }),
 ]);
 

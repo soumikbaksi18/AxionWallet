@@ -42,7 +42,8 @@ export type AgentConfig = {
   maxActionsPerHour: number;
 };
 
-export type ModelRef = { kind: "demo" } | { kind: "key"; keyId: string };
+/** `demo` is the server's key; `model` picks one of its models (default: the server's). */
+export type ModelRef = { kind: "demo"; model?: string } | { kind: "key"; keyId: string };
 
 export type Backtest = {
   bars: number;
@@ -120,7 +121,16 @@ export type Position = {
 export type AgentDetail = Agent & {
   openPosition: Position | null;
   markPrice: number | null;
-  stats: { trades: number; wins: number; realizedPnlUsd: number; winRatePct: number; equityUsd: number; unrealizedPnlUsd: number };
+  stats: {
+    trades: number;
+    wins: number;
+    realizedPnlUsd: number;
+    avgWinUsd: number;
+    avgLossUsd: number;
+    winRatePct: number;
+    equityUsd: number;
+    unrealizedPnlUsd: number;
+  };
 };
 
 export type Check = { code: RejectCode; label: string; ok: boolean; detail: string };
@@ -167,7 +177,26 @@ export type LlmKey = {
 
 export type Providers = {
   providers: { id: string; name: string; baseUrl?: string; models: string[]; needsBaseUrl: boolean }[];
-  demo: { available: boolean; model: string | null; used?: number; limit?: number };
+  demo: {
+    available: boolean;
+    model: string | null;
+    defaultModel?: string | null;
+    models?: ServerModel[];
+    used?: number;
+    limit?: number;
+  };
+};
+
+/** A model the server's provider offers; `usable` is false when its key has no access. */
+export type ServerModel = {
+  id: string;
+  name: string;
+  ownedBy: string | null;
+  contextLength: number | null;
+  vision: boolean;
+  reasoning: boolean;
+  beta: boolean;
+  usable: boolean;
 };
 
 export type ChainEvent = {
@@ -189,4 +218,42 @@ export type ChainTx = {
   gasUsed: number | null;
   blockNumber: number | null;
   createdAt: number;
+};
+
+export type PairQuote = {
+  pair: string;
+  tvSymbol: string;
+  price: number;
+  change24hPct: number;
+  high24h: number | null;
+  low24h: number | null;
+  volume24hUsd: number | null;
+  source: "binance" | "twelvedata";
+  at: number;
+};
+
+export type MarketOverview = {
+  pair: PairQuote | null;
+  tape: { symbol: string; priceUsd: number; change24hPct: number }[];
+};
+
+export type NewsHeadline = {
+  title: string;
+  source: string;
+  url?: string;
+  publishedAt: number;
+  score: number;
+  label: "up" | "down" | "neutral";
+  impact: number;
+};
+
+export type NewsSnapshot = {
+  score: number;
+  label: "bullish" | "bearish" | "neutral";
+  impact: number;
+  count: number;
+  bullish: number;
+  bearish: number;
+  source: "newsapi" | "newsdata" | "none";
+  headlines: NewsHeadline[];
 };

@@ -8,28 +8,32 @@ export type DemoModel = { label: string } | null;
 
 const DEFAULT_MODEL: Record<Env['LLM_PROVIDER'], string> = {
   deepseek: 'deepseek-chat',
-  sarvam: 'sarvam-m',
+  sarvam: 'sarvam-105b',
   openai: 'gpt-5-mini',
   anthropic: 'claude-haiku-5-5',
 };
 
-/** The server's own model, from LLM_PROVIDER and that provider's key. Null when no key is set. */
-export function demoModelFromEnv(
-  env: Pick<
-    Env,
-    | 'LLM_PROVIDER'
-    | 'LLM_MODEL'
-    | 'DEEPSEEK_API_KEY'
-    | 'DEEPSEEK_BASE_URL'
-    | 'SARVAM_API_KEY'
-    | 'SARVAM_BASE_URL'
-    | 'OPENAI_API_KEY'
-    | 'ANTHROPIC_API_KEY'
-  >,
-): {
-  model: LanguageModel;
-  label: string;
-} | null {
+type ServerLlmEnv = Pick<
+  Env,
+  | 'LLM_PROVIDER'
+  | 'LLM_MODEL'
+  | 'DEEPSEEK_API_KEY'
+  | 'DEEPSEEK_BASE_URL'
+  | 'SARVAM_API_KEY'
+  | 'SARVAM_BASE_URL'
+  | 'OPENAI_API_KEY'
+  | 'ANTHROPIC_API_KEY'
+>;
+
+/** The server's provider, endpoint, key and default model id. Null when no key is set. */
+export type ServerLlm = {
+  provider: Env['LLM_PROVIDER'];
+  baseUrl: string;
+  apiKey: string;
+  modelId: string;
+};
+
+export function serverLlmFromEnv(env: ServerLlmEnv): ServerLlm | null {
   const provider = env.LLM_PROVIDER;
   const apiKey = {
     deepseek: env.DEEPSEEK_API_KEY,
@@ -44,10 +48,24 @@ export function demoModelFromEnv(
       : provider === 'sarvam'
         ? env.SARVAM_BASE_URL
         : PROVIDERS[provider].baseUrl!;
-  const modelId = env.LLM_MODEL ?? DEFAULT_MODEL[provider];
   return {
-    model: buildModel({ provider, baseUrl, apiKey, model: modelId }),
-    label: `${provider}/${modelId}`,
+    provider,
+    baseUrl,
+    apiKey,
+    modelId: env.LLM_MODEL ?? DEFAULT_MODEL[provider],
+  };
+}
+
+/** The server's own model, from LLM_PROVIDER and that provider's key. Null when no key is set. */
+export function demoModelFromEnv(env: ServerLlmEnv): {
+  model: LanguageModel;
+  label: string;
+} | null {
+  const s = serverLlmFromEnv(env);
+  if (!s) return null;
+  return {
+    model: buildModel({ ...s, model: s.modelId }),
+    label: `${s.provider}/${s.modelId}`,
   };
 }
 

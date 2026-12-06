@@ -154,6 +154,8 @@ export class AgentsRepository {
         trades: sql<number>`count(*)`,
         wins: sql<number>`coalesce(sum(case when ${positions.pnlUsd} > 0 then 1 else 0 end), 0)`,
         realizedPnlUsd: sql<number>`coalesce(sum(${positions.pnlUsd}), 0)`,
+        avgWinUsd: sql<number>`coalesce(avg(case when ${positions.pnlUsd} > 0 then ${positions.pnlUsd} end), 0)`,
+        avgLossUsd: sql<number>`coalesce(avg(case when ${positions.pnlUsd} <= 0 then ${positions.pnlUsd} end), 0)`,
       })
       .from(positions)
       .where(
@@ -163,6 +165,8 @@ export class AgentsRepository {
       trades: Number(row.trades),
       wins: Number(row.wins),
       realizedPnlUsd: Number(row.realizedPnlUsd),
+      avgWinUsd: Math.round(Number(row.avgWinUsd) * 100) / 100,
+      avgLossUsd: Math.round(Number(row.avgLossUsd) * 100) / 100,
     };
   }
 

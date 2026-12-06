@@ -450,7 +450,8 @@ textarea.field {
   color: var(--mute);
   transition: background 0.2s, color 0.2s;
 }
-.seg > button[aria-pressed="true"] {
+.seg > button[aria-pressed="true"],
+.seg > button[aria-selected="true"] {
   background: rgba(255, 255, 255, 0.09);
   color: #fff;
 }

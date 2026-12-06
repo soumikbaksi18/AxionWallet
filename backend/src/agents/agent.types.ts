@@ -16,7 +16,10 @@ export type AgentConfig = {
 };
 
 /** Which model drives the agent: the server's demo model, or one of the owner's keys. */
-export type ModelRef = { kind: 'demo' } | { kind: 'key'; keyId: string };
+/** `demo` is the server's key; `model` picks one of its models (default: LLM_MODEL). */
+export type ModelRef =
+  | { kind: 'demo'; model?: string }
+  | { kind: 'key'; keyId: string };
 
 export type TradingPlan = {
   strategy: StrategyId;

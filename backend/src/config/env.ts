@@ -90,6 +90,12 @@ export const envSchema = z
     DEMO_LLM_CALLS_PER_DAY: z.coerce.number().int().min(0).default(40),
 
     NEWSAPI_KEY: optional(),
+    /** NewsData.io: crypto headlines for sentiment (preferred over NewsAPI when set). */
+    NEWS_DATA_API_KEY: optional(),
+    /** CoinMarketCap: the ticker tape's prices and 24h changes. */
+    CMC_API_KEY: optional(),
+    /** Twelve Data: candles and price when the exchange API is unreachable. */
+    TWELVE_DATA_API_KEY: optional(),
     MARKET_API_URL: z.string().url().default('https://data-api.binance.vision'),
     MARKET_SYMBOL: z.string().default('ETHUSDC'),
     /** Runs the paper-trading loop. Off in tests, which drive ticks by hand. */

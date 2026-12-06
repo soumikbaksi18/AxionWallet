@@ -7,6 +7,7 @@ import { utcDay } from '../risk/risk.js';
 import { DEMO_MODEL, type DemoModel } from './demo-model.js';
 import { LlmKeysRepository } from './llm-keys.repository.js';
 import { LlmKeysService } from './llm-keys.service.js';
+import { ServerModels } from './server-models.service.js';
 
 export type ResolvedModel = {
   model: AiModelReference;
@@ -27,6 +28,7 @@ export class ModelResolver {
     @Inject(DEMO_MODEL) readonly demo: DemoModel,
     private readonly keys: LlmKeysService,
     private readonly usage: LlmKeysRepository,
+    readonly server: ServerModels,
   ) {
     this.demoCallsPerDay = config.get('DEMO_LLM_CALLS_PER_DAY', {
       infer: true,
@@ -45,6 +47,13 @@ export class ModelResolver {
         'The server has no model configured. Add your own key.',
         HttpStatus.SERVICE_UNAVAILABLE,
       );
+    const picked =
+      ref.model && ref.model !== this.server.defaultId ? ref.model : null;
+    if (picked && !(await this.server.isUsable(picked)))
+      throw new HttpException(
+        `The server's key cannot use ${picked}. Pick another model.`,
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
     if (
       !(await this.usage.takeDemoCall(
         account,
@@ -57,6 +66,12 @@ export class ModelResolver {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
+    if (picked)
+      return {
+        model: this.server.model(picked),
+        label: this.server.label(picked),
+        demo: true,
+      };
     return { model: 'default', label: this.demo.label, demo: true };
   }
 

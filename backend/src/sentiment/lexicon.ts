@@ -132,7 +132,12 @@ export type Headline = {
   url?: string;
   publishedAt: number;
 };
-export type ScoredHeadline = Headline & { score: number };
+export type ScoredHeadline = Headline & {
+  score: number;
+  label: 'up' | 'down' | 'neutral';
+  /** 1-10: how strongly the headline leans, as the news panel shows it. */
+  impact: number;
+};
 export type SentimentSnapshot = {
   /** Recency-weighted mean of headline scores, in [-1, 1]. */
   score: number;
@@ -140,7 +145,9 @@ export type SentimentSnapshot = {
   /** How much the planner should weigh it: strength times coverage, in [0, 1]. */
   impact: number;
   count: number;
-  source: 'newsapi' | 'none';
+  bullish: number;
+  bearish: number;
+  source: 'newsapi' | 'newsdata' | 'none';
   headlines: ScoredHeadline[];
 };
 
@@ -149,10 +156,15 @@ export function aggregate(
   now: number,
   source: SentimentSnapshot['source'],
 ): SentimentSnapshot {
-  const scored = headlines.map((h) => ({
-    ...h,
-    score: Math.round(headlineScore(h.title) * 1000) / 1000,
-  }));
+  const scored: ScoredHeadline[] = headlines.map((h) => {
+    const score = Math.round(headlineScore(h.title) * 1000) / 1000;
+    return {
+      ...h,
+      score,
+      label: score >= 0.05 ? 'up' : score <= -0.05 ? 'down' : 'neutral',
+      impact: Math.round((4 + Math.abs(score) * 6) * 10) / 10,
+    };
+  });
   let wSum = 0;
   let sSum = 0;
   for (const h of scored) {
@@ -168,6 +180,8 @@ export function aggregate(
       Math.round(Math.abs(score) * Math.min(1, scored.length / 10) * 1000) /
       1000,
     count: scored.length,
+    bullish: scored.filter((h) => h.label === 'up').length,
+    bearish: scored.filter((h) => h.label === 'down').length,
     source,
     headlines: [...scored]
       .sort((a, b) => b.publishedAt - a.publishedAt)
