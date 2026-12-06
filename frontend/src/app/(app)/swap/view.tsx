@@ -102,7 +102,7 @@ export default function SwapPage() {
 
   return (
     <div className="mx-auto grid max-w-[1180px] items-start gap-10 lg:grid-cols-[1fr_460px]">
-      <div className="rise pt-2">
+      <div className="desk-only rise pt-2">
         <p className="eyebrow">Owner swap</p>
         <h1 className="display mt-4 text-[clamp(38px,4.6vw,64px)]">
           Trade yourself. <span className="serif">Same rules.</span>
