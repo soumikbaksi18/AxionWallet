@@ -80,6 +80,15 @@ contract CheckDeployment is Script {
         _check(sqrtPrice != 0, "pool is initialised");
         _check(manager.getLiquidity(id) != 0, "pool has liquidity");
 
+        // Not a failure before ScoreBond exists, but until it is set the deployer key can name
+        // the one address allowed to write axion.score.
+        address scoreWriter = AxionResolver(_addr("resolver")).scoreWriter();
+        if (scoreWriter == address(0)) {
+            console2.log("  note the score writer is not set: the deployer key can still set it, once");
+        } else {
+            console2.log("  ok   score writer is locked to", scoreWriter);
+        }
+
         if (failures != 0) revert("deployment check failed");
         console2.log("all checks passed");
     }

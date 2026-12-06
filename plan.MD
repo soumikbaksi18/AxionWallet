@@ -1,6 +1,6 @@
 # Axion Wallet — Build Plan
 
-I'm building Axion Wallet for ETHGlobal Agentic Markets: an AI trading wallet with no elliptic-curve key anywhere. The owner signs with SLH-DSA, the agent trades under limits stored in its ENS name, every swap goes through Uniswap v4, and an Auditor posts bonded, challengeable performance scores that set the agent's fees.
+I'm building Axion Wallet for ETHGlobal Agentic Markets: an AI trading wallet where no elliptic-curve key can move funds or change an agent's permissions. The owner signs with SLH-DSA, the agent trades under limits stored in its ENS name, every swap goes through Uniswap v4, and an Auditor posts bonded, challengeable performance scores that set the agent's fees.
 
 I'm building in this order. I don't start a phase until the previous checkpoint passes. Phase 2 is my minimum demo; everything after it raises the ceiling.
 
@@ -15,7 +15,7 @@ I ship the work as five commits. Each one builds and passes its tests on its own
 | 1 | Shared protocol (`shared/`) | Intent and mandate encoding, policy rules, ENS record keys, SLH-DSA signing, PQ sign-in | Done |
 | 2 | Contracts (`contracts/`, Foundry) | Phases 1–3: verifier, AxionAccount, AxionFactory, ENS resolver permissions | Done and deployed on Sepolia (addresses in `contracts/deployments/sepolia.json`, 31 checks pass). The account fits Sepolia's 16.78M gas cap (verifier and policy are separate contracts; 15.2M to deploy). |
 | 3 | Agent brain (`backend/`) | Phase 4: market data, strategies, backtests, LLM planner, risk gate, paper trading, PQ sign-in, LLM keys | Done (paper mode) |
-| 4 | Live path + frontend wiring | Phases 2, 4, 5: PQ sign-in, relayer, indexer, real keys and feed in the UI | Done (local chain); Sepolia pending |
+| 4 | Live path + frontend wiring | Phases 2, 4, 5: PQ sign-in, relayer, indexer, real keys and feed in the UI | Done; full path run on Sepolia (tx links in the README) |
 | 5 | ScoreBond + AxionAgentHook | Phase 6, red-team demo, README, threat model, FEEDBACK.md | |
 
 ## Protocol (fixed in `shared/`)
@@ -57,7 +57,7 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 - [x] `execute(intent, sig)` called by a relayer EOA that only pays gas.
 - [x] Policy rejections emit a `Rejected` event instead of reverting, so they stay on-chain. Bad signatures and wrong nonces revert, so forging them costs the account nothing.
 
-**Checkpoint:** one owner-signed Uniswap v4 swap on Sepolia, with a tx hash.
+**Checkpoint:** one owner-signed Uniswap v4 swap on Sepolia, with a tx hash. Passed: [`0x47e1b701…4337e1`](https://sepolia.etherscan.io/tx/0x47e1b7013f782472df73b65a9eb641c1e803fb95d11a154702efb299f94337e1).
 
 ## Phase 3 — ENS as the permission system
 
@@ -73,7 +73,7 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 - [x] ERC-1271 `isValidSignature` with SLH-DSA (own signing context), used for ENSIP-28 account consent.
 - [x] Check what ENSv2 changes on Sepolia (resolver and registry interfaces) before registering names. Result: v1 `.eth` registration is closed, so subnames resolve through ENSIP-10 wildcard `resolve()` and their ownership lives in `AxionRegistry`.
 
-**Checkpoint:** setting `axion.status = paused` makes the next agent trade fail on-chain.
+**Checkpoint:** setting `axion.status = paused` makes the next agent trade fail on-chain. Passed on Sepolia: [`0x66a645be…96f253`](https://sepolia.etherscan.io/tx/0x66a645be05d912f2b8390bf096abc6486ff92f05d4745f96e4e50c60a796f253).
 
 ## Phase 4 — Agent
 
@@ -102,7 +102,7 @@ Everything that crosses a boundary (browser, server, chain) is defined once in `
 - [x] Keys stored server-side, encrypted (AES-GCM), bound to the account, masked in the UI, checked with a test call on save.
 - [x] A default demo key with a small quota (40 calls per account per day), so judges can try it without one.
 
-**Checkpoint:** one allowed trade and one rejected trade, both on-chain.
+**Checkpoint:** one allowed trade and one rejected trade, both on-chain. Passed on Sepolia: allowed [`0x79b147a5…70d735`](https://sepolia.etherscan.io/tx/0x79b147a5fb2fc1972183ff64f79a996b204aa59d52dfb49ad95d742c8070d735), rejected [`0x66a645be…96f253`](https://sepolia.etherscan.io/tx/0x66a645be05d912f2b8390bf096abc6486ff92f05d4745f96e4e50c60a796f253).
 
 **Backend API (C3).** Bearer token from the PQ sign-in on every route except `/health` and `/auth/*`.
 - `POST /auth/challenge {publicKey}` → challenge and the message to sign; `POST /auth/verify {nonce, signature}` → access token (15 min). `GET /me`.
@@ -169,9 +169,9 @@ No trusted hardware for the Auditor. Scores are posted with a bond and settled b
 ## Submission
 
 - [ ] Public repo, open source.
-- [x] README: setup, architecture, contract addresses, Sepolia tx links, SLH-DSA gas numbers. (Demo-run tx links still to add.)
+- [x] README: setup, architecture, contract addresses, Sepolia tx links, SLH-DSA gas numbers. (Includes the demo-run tx links.)
 - [ ] README section pointing to the exact Uniswap contracts and lines of code.
 - [ ] README threat model + MITRE ATLAS coverage table (technique IDs checked on atlas.mitre.org).
 - [ ] `FEEDBACK.md` at repo root + Uniswap Developer Feedback Form submitted with its link.
-- [ ] ENS names registered on Sepolia and resolving; no hard-coded values.
+- [x] ENS names registered on Sepolia and resolving; no hard-coded values. (`trader.demo-mlntsp.axion.eth` resolves through ENS's Universal Resolver.)
 - [ ] Live demo link (wallet + verifier page) and a ~4-minute demo video.

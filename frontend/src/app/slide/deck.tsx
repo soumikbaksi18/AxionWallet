@@ -73,7 +73,7 @@ const SLIDES: Slide[] = [
       <div className="text-center">
         <p className="eyebrow">ETHGlobal Agentic Markets</p>
         <h1 className="display mx-auto mt-6 max-w-[15ch] text-[clamp(44px,7.4vw,112px)] text-balance">
-          An AI trading wallet with <span className="serif spectrum-text italic">no elliptic-curve key</span> anywhere.
+          An AI trading wallet where <span className="serif spectrum-text italic">no elliptic-curve key</span> can move your funds.
         </h1>
         <p className="mx-auto mt-8 max-w-[58ch] text-[clamp(15px,1.4vw,20px)] leading-relaxed text-white/60">
           The owner signs with a post-quantum key. The agent trades inside limits written in its ENS name. The contract

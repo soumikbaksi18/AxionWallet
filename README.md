@@ -1,6 +1,6 @@
 # Axion Wallet
 
-**An AI trading wallet with no elliptic-curve key anywhere.**
+**An AI trading wallet where no elliptic-curve key can move funds or change an agent's permissions.**
 
 Axion Wallet is a smart-contract wallet on Ethereum that you control with a post-quantum signature, and that can hand a trading agent a strictly limited budget. The owner signs with SLH-DSA (NIST FIPS 205). The agent's permissions live in its ENS name. Every trade goes through Uniswap v4. A bonded, challengeable Auditor grades how the agent performs.
 
@@ -135,6 +135,18 @@ Every intent also carries a `rationaleHash`, so the feed can prove what the agen
 | An agent or operator faking a track record | Scores are bonded and anyone can challenge them by re-running the scorer |
 | A fake agent claiming to be yours | The agent's ENS name carries its key and owner, shown on the public verifier page |
 
+### Elliptic-curve keys that still exist
+
+No ECDSA key can move an account's funds, sign a trade, or change an agent's key, mandate or status. The accounts, the factory, the policy, `AxionRegistry` and the verifier have no owner, no admin and no upgrade path. Three ECDSA keys still have a role on Sepolia, and this is what each can do.
+
+| Key | What it can do | What it cannot do |
+|---|---|---|
+| Relayer | Pay gas, and choose when or whether to send a signed transaction | Authorise anything; every action needs an SLH-DSA signature the contract checks |
+| Oracle feeder (the same relayer key) | Set the test USDC and WETH prices behind the minimum output and the dollar caps. A stolen key could feed a false price, so an agent trade passes the slippage check at a bad rate | Start a trade, change a recipient, or touch a mandate. This is a testnet stand-in: the test tokens have no real price feed. `PythOracle.sol` is the feed for real tokens |
+| Deployer | Name the `axion.score` writer, once, until ScoreBond is deployed and takes that slot for good | Anything else. It no longer owns `axion.eth`, and it has no rights over any contract |
+
+`axion.eth` itself is not held by an ECDSA key. In ENSv2 it belongs to [`AxionNameHolder`](https://sepolia.etherscan.io/address/0xc8cAb8D7B8308A22E19eAA0Cb1B9381947b15851), a contract that acts only on an SLH-DSA-signed call from one Axion account ([`0xc169…F0bE`](https://sepolia.etherscan.io/address/0xc169635817b23C031c50F8DcdABa29Af3179F0bE)) and has no owner, admin or upgrade path. The deployer handed the name over in [`0x4ad91f3e…158f15`](https://sepolia.etherscan.io/tx/0x4ad91f3e3a7ad8e965bb356448bc900e6d14c4306cf1221ecfb7d02f09158f15); the steps are in [SEPOLIA.md](SEPOLIA.md).
+
 ## Gas
 
 SLH-DSA signatures are large (7,856 bytes) and verified fully on-chain.
@@ -173,9 +185,24 @@ Deployed on Sepolia (chain ID 11155111) on 6 December 2026, starting at block 12
 | Pool created | [`0x667b2098…dd6dc6`](https://sepolia.etherscan.io/tx/0x667b2098e1f3f59e34ac8a853f238050d2747dbae84702c284af0dba92dd6dc6) |
 | Liquidity added | [`0xaefae69b…f171fb`](https://sepolia.etherscan.io/tx/0xaefae69bea0320a7e629f9e86f84e2c23abad08856ac0606e8fb903ee0f171fb) |
 
-**ENS.** `axion.eth` is registered in ENSv2 on Sepolia ([`0x33efa2ed…1ef03b`](https://sepolia.etherscan.io/tx/0x33efa2ed083ef0194dffd017e5190c10cfffee8a9be393a9ac2e1e03701ef03b)). Subnames such as `trader.alice.axion.eth` are owned in `AxionRegistry` and answered by `AxionResolver` through ENSIP-10 wildcard resolution.
+**ENS.** `axion.eth` is registered in ENSv2 on Sepolia ([`0x33efa2ed…1ef03b`](https://sepolia.etherscan.io/tx/0x33efa2ed083ef0194dffd017e5190c10cfffee8a9be393a9ac2e1e03701ef03b)). Subnames such as `trader.alice.axion.eth` are owned in `AxionRegistry` and answered by `AxionResolver` through ENSIP-10 wildcard resolution. The name is owned by `AxionNameHolder` at [`0xc8cAb8D7B8308A22E19eAA0Cb1B9381947b15851`](https://sepolia.etherscan.io/address/0xc8cAb8D7B8308A22E19eAA0Cb1B9381947b15851) (deployed in [`0xdc88337e…eefa01`](https://sepolia.etherscan.io/tx/0xdc88337e76eefcac98740730407f224c93f02cc4072fc42b42fbaa39efeefa01)), not by a key.
 
 The whole deployment used 50,834,961 gas. To reproduce it, or to run the demo path end to end, see [SEPOLIA.md](SEPOLIA.md).
+
+### Demo run on Sepolia
+
+One run of the full path, made by `backend/scripts/sepolia-flow.ts` on 6 December 2026. The wallet is [`0xc169635817b23C031c50F8DcdABa29Af3179F0bE`](https://sepolia.etherscan.io/address/0xc169635817b23C031c50F8DcdABa29Af3179F0bE), named `demo-mlntsp.axion.eth`; its agent is `trader.demo-mlntsp.axion.eth`.
+
+| # | Step | Transaction | Gas |
+|---|---|---|---|
+| 1 | Account deployed, `demo-mlntsp.axion.eth` claimed | [`0x6b0c53b8…6af3e8`](https://sepolia.etherscan.io/tx/0x6b0c53b8371c9b19d1342cd8d04b1a74eafb7fd6f38cb9004b2d2815be6af3e8) | |
+| 2 | Owner swap on Uniswap v4: 10 USDC → WETH, signed with SLH-DSA | [`0x47e1b701…4337e1`](https://sepolia.etherscan.io/tx/0x47e1b7013f782472df73b65a9eb641c1e803fb95d11a154702efb299f94337e1) | 1,109,812 |
+| 3 | Agent enabled: subname, key, mandate, status and model in one signed batch | [`0x501812eb…5fc91a`](https://sepolia.etherscan.io/tx/0x501812eb0371f9016f9d017953157f8bb9ccad2b9d5493574eb395f2245fc91a) | |
+| 4 | Allowed agent trade: $5 of WETH, `Executed` | [`0x79b147a5…70d735`](https://sepolia.etherscan.io/tx/0x79b147a5fb2fc1972183ff64f79a996b204aa59d52dfb49ad95d742c8070d735) | 996,929 |
+| 5 | Owner sets `axion.status = paused` in ENS | [`0x0dbed32e…14a227`](https://sepolia.etherscan.io/tx/0x0dbed32eb2961b9a0f5b8b5917a6c0f34d9a425d090c0c386874f1fd7514a227) | |
+| 6 | Same agent trade again: `Rejected(STATUS_PAUSED)` | [`0x66a645be…96f253`](https://sepolia.etherscan.io/tx/0x66a645be05d912f2b8390bf096abc6486ff92f05d4745f96e4e50c60a796f253) | 860,189 |
+
+ENS's Universal Resolver on Sepolia returns `paused` for the `axion.status` text record of `trader.demo-mlntsp.axion.eth`, answered by `AxionResolver`.
 
 ## Repository layout
 

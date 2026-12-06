@@ -101,6 +101,24 @@ cast call 0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe 'findResolver(bytes)(addres
 
 If `setResolver` reverts, set the resolver in the ENS app at sepolia.app.ens.domains instead: open the name, edit the resolver, paste the address.
 
+### Take the name away from the deployer key
+
+After step 3 the deployer's ECDSA key still owns `axion.eth` in ENSv2. It cannot change what the wallet enforces, but it could point ENS apps at a different resolver. To remove that, move the name to an `AxionNameHolder` controlled by an Axion account. An account cannot hold the name itself: ENSv2 names are ERC-1155 tokens and the account has no receive hook.
+
+Do this after you have an Axion account whose 24-word phrase you keep (step 6 creates one, or make your own at `/create`). After the move, only that phrase can change the name's resolver, renew it through the holder, or transfer it.
+
+```bash
+CONTROLLER=0x<your Axion account> forge script script/MoveRootName.s.sol \
+  --rpc-url $SEPOLIA_RPC_URL --account deployer --broadcast --skip-simulation --slow
+
+# The owner is now the holder, and the holder's controller is your account.
+TOKEN_ID=$(python3 -c "print(hex(int('$(cast keccak $LABEL)',16) & ~0xffffffff))")
+HOLDER=$(cast call $ETH_REGISTRY 'ownerOf(uint256)(address)' $TOKEN_ID)
+cast call $HOLDER 'controller()(address)'
+```
+
+To act on the name later, the account's owner signs a batch (`executeCalls`) that calls `AxionNameHolder.execute(target, data)`.
+
 ## 4. Backend
 
 ```bash
