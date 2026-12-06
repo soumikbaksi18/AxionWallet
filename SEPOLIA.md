@@ -244,3 +244,17 @@ DNS=$(python3 -c "n='$NAME'; print('0x'+''.join('%02x'%len(l)+l.encode().hex() f
 cast call $RESOLVER 'resolve(bytes,bytes)(bytes)' $DNS \
   $(cast calldata 'text(bytes32,string)' $(cast namehash $NAME) axion.status)
 ```
+
+### Independently verify ENS discovery and account consent
+
+After preparing and activating a fresh agent with the owner wallet, run the read-only check from a checkout with the shared package built:
+
+```sh
+SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com node shared/check-ens-agent.mjs trader.example.axion.eth
+```
+
+Supply the name you own in place of the example. The command reads `agent-context`, `agent-endpoint[web]` and the listed Sepolia accounts through the official Universal Resolver, at one block. Each listed Axion contract account must accept the chain-, account-, name- and expiry-bound consent under ERC-1271. Open the URL from the resulting evidence in a fresh browser. The operating account association is separate from a receiving address and has no effect on the wallet's mandate.
+
+For the legacy demo, use `trader.demo-mlntsp.axion.eth --status-only` to check the current policy state. It predates the profile setup. Publishing and renewing profile records for that existing name requires its owner signer. Axion's wildcard namespace uses its own access controls. A delegated record under ENSv2 Enhanced Access Control needs an additional live deployment and revocation test.
+
+[ENSIP-26](https://docs.ens.domains/ensip/26/) · [ENSIP-28](https://docs.ens.domains/ensip/28/)
