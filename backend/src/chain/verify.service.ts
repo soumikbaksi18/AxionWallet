@@ -218,7 +218,7 @@ export class VerifyService {
    * must have signed its consent (ERC-1271, so an Axion account answers with SLH-DSA).
    */
   private async identity(name: string, node: Hex, owner: Address) {
-    const { deployment: d, client } = this.chain.require();
+    const { deployment: d, client } = this.chain.requireRead();
     const resolver = { address: d.resolver, abi: resolverAbi } as const;
     const text = (key: string) =>
       client.readContract({
@@ -322,7 +322,7 @@ export class VerifyService {
     contextRaw: string,
     text: (key: string) => Promise<string>,
   ) {
-    const { deployment: d, client } = this.chain.require();
+    const { deployment: d, client } = this.chain.requireRead();
     const claim = parseAgentContext(contextRaw)?.erc8004;
     const registry = IDENTITY_REGISTRY[d.chainId];
     if (
@@ -361,7 +361,7 @@ export class VerifyService {
 
   /** Agents are named `trader`, `trader-2`, … under the account's name; each is looked up. */
   private async fleet(parentName: string, parentNode: Hex, account: Address) {
-    const { deployment: d, client } = this.chain.require();
+    const { deployment: d, client } = this.chain.requireRead();
     const labels = Array.from({ length: FLEET_LABELS }, (_, i) =>
       i === 0 ? 'trader' : `trader-${i + 1}`,
     );
