@@ -6,12 +6,16 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 
 import {AxionAccount} from "../src/AxionAccount.sol";
 import {AxionFactory} from "../src/AxionFactory.sol";
+import {AxionPolicy} from "../src/AxionPolicy.sol";
 import {AxionResolver} from "../src/AxionResolver.sol";
+import {SlhDsaVerifier} from "../src/SlhDsaVerifier.sol";
+import {ISlhDsaVerifier} from "../src/interfaces/ISlhDsaVerifier.sol";
 import {IAxionOracle} from "../src/interfaces/IAxionOracle.sol";
 import {IENS} from "../src/interfaces/IENS.sol";
 import {IPyth, PythOracle} from "../src/oracles/PythOracle.sol";
 
-/// @notice Deploys resolver, oracle, account implementation and factory.
+/// @notice Deploys the signature verifier, resolver, oracle, agent policy, account implementation
+/// and factory.
 ///
 /// Required env:
 ///   POOL_MANAGER   Uniswap v4 PoolManager on the target chain
@@ -21,6 +25,8 @@ import {IPyth, PythOracle} from "../src/oracles/PythOracle.sol";
 ///   ORACLE         an existing IAxionOracle, or
 ///   PYTH, USDC, WETH, PYTH_USDC_USD, PYTH_ETH_USD   to deploy a PythOracle
 ///   ORACLE_MAX_AGE (default 120 s), ORACLE_MAX_CONF_BPS (default 100 = 1%)
+/// Optional:
+///   SLH_DSA_VERIFIER   an already deployed SlhDsaVerifier (otherwise one is deployed)
 ///
 ///   forge script script/Deploy.s.sol --rpc-url $SEPOLIA_RPC_URL --broadcast --account <keystore>
 ///
@@ -37,7 +43,11 @@ contract Deploy is Script {
         if (address(oracle) == address(0)) oracle = _deployPythOracle();
 
         AxionResolver resolver = new AxionResolver(ens);
-        AxionAccount implementation = new AxionAccount(poolManager, ens, resolver, oracle);
+        AxionPolicy policy = new AxionPolicy(resolver, oracle);
+        // Stateless, so one verifier can serve every deployment on a chain.
+        ISlhDsaVerifier verifier = ISlhDsaVerifier(vm.envOr("SLH_DSA_VERIFIER", address(0)));
+        if (address(verifier) == address(0)) verifier = new SlhDsaVerifier();
+        AxionAccount implementation = new AxionAccount(poolManager, ens, resolver, policy, verifier);
         AxionFactory factory = new AxionFactory(address(implementation), ens, address(resolver), rootNode);
 
         bool rootHandedOver;
@@ -49,7 +59,9 @@ contract Deploy is Script {
 
         console2.log("chainId        ", block.chainid);
         console2.log("oracle         ", address(oracle));
+        console2.log("verifier       ", address(verifier));
         console2.log("resolver       ", address(resolver));
+        console2.log("policy         ", address(policy));
         console2.log("implementation ", address(implementation));
         console2.log("factory        ", address(factory));
         console2.log(

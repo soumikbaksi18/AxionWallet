@@ -2,6 +2,8 @@
 /*
 !/.gitignore
 !/plan.MD
+!/README.md
+!/gasOptimisationPlans.md
 !/frontend/
 !/backend/
 !/shared/

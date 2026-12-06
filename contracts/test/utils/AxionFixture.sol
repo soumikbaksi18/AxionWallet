@@ -13,6 +13,8 @@ import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 
 import {AxionAccount} from "../../src/AxionAccount.sol";
 import {AxionFactory} from "../../src/AxionFactory.sol";
+import {SlhDsaVerifier} from "../../src/SlhDsaVerifier.sol";
+import {AxionPolicy} from "../../src/AxionPolicy.sol";
 import {AxionResolver} from "../../src/AxionResolver.sol";
 import {AxionKeys, Call, Intent, Mandate} from "../../src/AxionTypes.sol";
 import {IAxionOracle} from "../../src/interfaces/IAxionOracle.sol";
@@ -40,6 +42,7 @@ abstract contract AxionFixture is PqTest {
     MockOracle internal oracle;
     TestENS internal ens;
     AxionResolver internal resolver;
+    AxionPolicy internal policy;
     AxionAccount internal implementation;
     AxionFactory internal factory;
     AxionAccount internal account;
@@ -74,7 +77,8 @@ abstract contract AxionFixture is PqTest {
         bytes32 ethNode = ens.setSubnodeOwner(bytes32(0), keccak256("eth"), address(this));
         rootNode = keccak256(abi.encodePacked(ethNode, keccak256("axion")));
         resolver = new AxionResolver(ens);
-        implementation = new AxionAccount(manager, ens, resolver, IAxionOracle(address(oracle)));
+        policy = new AxionPolicy(resolver, IAxionOracle(address(oracle)));
+        implementation = new AxionAccount(manager, ens, resolver, policy, new SlhDsaVerifier());
         factory = new AxionFactory(address(implementation), ens, address(resolver), rootNode);
         ens.setSubnodeOwner(ethNode, keccak256("axion"), address(factory));
 

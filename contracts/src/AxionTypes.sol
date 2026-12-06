@@ -33,6 +33,15 @@ struct Call {
     bytes data;
 }
 
+/// @notice Per-agent counters behind the daily cap, allocation cap and rate limit.
+struct Ledger {
+    uint64 day; // block.timestamp / 1 days
+    uint64 hour; // block.timestamp / 1 hours
+    uint32 actionsThisHour;
+    uint128 spentToday; // base token spent on buys today
+    uint128 deployed; // base token currently out in other tokens
+}
+
 /// @notice Same order as REJECT_CODES in shared/src/policy.ts (id = index + 1). Append only.
 enum RejectCode {
     NONE,

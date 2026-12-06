@@ -13,7 +13,7 @@ I ship the work as five commits. Each one builds and passes its tests on its own
 | # | Commit | Covers | Status |
 |---|---|---|---|
 | 1 | Shared protocol (`shared/`) | Intent and mandate encoding, policy rules, ENS record keys, SLH-DSA signing, PQ sign-in | Done |
-| 2 | Contracts (`contracts/`, Foundry) | Phases 1–3: verifier, AxionAccount, AxionFactory, ENS resolver permissions | Done (local); Sepolia deploy pending |
+| 2 | Contracts (`contracts/`, Foundry) | Phases 1–3: verifier, AxionAccount, AxionFactory, ENS resolver permissions | Done (local); Sepolia deploy pending. The account now fits Sepolia's 16.78M gas cap (verifier and policy are separate contracts; 15.2M to deploy). |
 | 3 | Agent brain (`backend/`) | Phase 4: market data, strategies, backtests, LLM planner, risk gate, paper trading, PQ sign-in, LLM keys | Done (paper mode) |
 | 4 | Live path + frontend wiring | Phases 2, 4, 5: PQ sign-in, relayer, indexer, real keys and feed in the UI | Done (local chain); Sepolia pending |
 | 5 | ScoreBond + AxionAgentHook | Phase 6, red-team demo, README, threat model, FEEDBACK.md | |

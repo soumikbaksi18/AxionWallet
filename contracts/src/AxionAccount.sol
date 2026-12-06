@@ -10,11 +10,11 @@ import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
-import {AxionKeys, Call, Intent, Mandate, RejectCode} from "./AxionTypes.sol";
+import {AxionKeys, Call, Intent, Ledger, RejectCode} from "./AxionTypes.sol";
 import {AxionResolver} from "./AxionResolver.sol";
-import {IAxionOracle} from "./interfaces/IAxionOracle.sol";
+import {IAxionPolicy} from "./interfaces/IAxionPolicy.sol";
 import {IENS} from "./interfaces/IENS.sol";
-import {SlhDsaSha2_128s} from "./SlhDsaSha2_128s.sol";
+import {ISlhDsaVerifier} from "./interfaces/ISlhDsaVerifier.sol";
 
 /// @title AxionAccount
 /// @notice A smart account with no elliptic-curve key. The owner signs with SLH-DSA-SHA2-128s.
@@ -43,23 +43,16 @@ contract AxionAccount is IUnlockCallback {
 
     /// @dev Transient-storage slot of the reentrancy lock.
     bytes32 internal constant LOCK_SLOT = keccak256("axion.account.lock");
-    bytes32 internal constant ACTIVE = keccak256("active");
     bytes32 internal constant REVOKED = keccak256("revoked");
     uint256 internal constant MAX_LAST_ACTION_BYTES = 280;
 
     IPoolManager public immutable poolManager;
     IENS public immutable ens;
     AxionResolver public immutable resolver;
-    IAxionOracle public immutable oracle;
-
-    /// @notice Per-agent counters behind the daily cap, allocation cap and rate limit.
-    struct Ledger {
-        uint64 day; // block.timestamp / 1 days
-        uint64 hour; // block.timestamp / 1 hours
-        uint32 actionsThisHour;
-        uint128 spentToday; // base token spent on buys today
-        uint128 deployed; // base token currently out in other tokens
-    }
+    /// @notice The agent policy: stateless code, fixed for the life of the account.
+    IAxionPolicy public immutable policy;
+    /// @notice The SLH-DSA-SHA2-128s verifier: stateless code, fixed for the life of the account.
+    ISlhDsaVerifier public immutable verifier;
 
     /// @notice SLH-DSA public key (PK.seed || PK.root) of the owner.
     bytes32 public ownerKey;
@@ -99,12 +92,21 @@ contract AxionAccount is IUnlockCallback {
     error LastActionTooLong();
     error Reentrant();
     error UnexpectedDelta();
+    error MissingCode();
 
-    constructor(IPoolManager poolManager_, IENS ens_, AxionResolver resolver_, IAxionOracle oracle_) {
+    constructor(
+        IPoolManager poolManager_,
+        IENS ens_,
+        AxionResolver resolver_,
+        IAxionPolicy policy_,
+        ISlhDsaVerifier verifier_
+    ) {
+        if (address(verifier_).code.length == 0 || address(policy_).code.length == 0) revert MissingCode();
         poolManager = poolManager_;
         ens = ens_;
         resolver = resolver_;
-        oracle = oracle_;
+        policy = policy_;
+        verifier = verifier_;
         ownerKey = bytes32(uint256(1)); // the implementation itself can never be initialized
     }
 
@@ -177,39 +179,11 @@ contract AxionAccount is IUnlockCallback {
         emit Executed(intent.agentNode, intent.nonce, intent.tokenIn, intent.tokenOut, paid, out, intent.rationaleHash);
     }
 
-    /// @notice The agent policy, in the order shared/src/policy.ts documents.
+    /// @notice The agent policy (AxionPolicy), applied to this account's counters for the agent.
     /// @return code NONE when the intent may execute.
     /// @return buy True for base → token, false for token → base.
     function check(Intent calldata intent) public view returns (RejectCode code, bool buy) {
-        bytes32 agentNode = intent.agentNode;
-        bytes32 status = keccak256(resolver.data(agentNode, AxionKeys.STATUS));
-        if (status != ACTIVE) return (status == REVOKED ? RejectCode.STATUS_REVOKED : RejectCode.STATUS_PAUSED, false);
-
-        Mandate memory m = mandateOf(agentNode);
-        if (block.timestamp >= m.expiresAt) return (RejectCode.MANDATE_EXPIRED, false);
-        if (block.timestamp > intent.deadline) return (RejectCode.DEADLINE, false);
-
-        buy = intent.tokenIn == m.baseToken && _listed(m.tokens, intent.tokenOut);
-        bool sell = intent.tokenOut == m.baseToken && _listed(m.tokens, intent.tokenIn);
-        if (!buy && !sell) return (RejectCode.TOKEN_NOT_ALLOWED, false);
-        if (intent.poolId != m.poolId) return (RejectCode.POOL_NOT_ALLOWED, buy);
-        if (intent.recipient != address(this)) return (RejectCode.RECIPIENT_NOT_ACCOUNT, buy);
-
-        Ledger memory l = ledger(agentNode);
-        if (m.maxActionsPerHour != 0 && l.actionsThisHour >= m.maxActionsPerHour) return (RejectCode.RATE_LIMIT, buy);
-        if (buy) {
-            if (l.spentToday > m.dailyCap || intent.amountIn > m.dailyCap - l.spentToday) {
-                return (RejectCode.DAILY_CAP, buy);
-            }
-            if (l.deployed > m.allocationCap || intent.amountIn > m.allocationCap - l.deployed) {
-                return (RejectCode.ALLOCATION_CAP, buy);
-            }
-        }
-
-        uint256 slip = m.maxSlippageBps >= 10_000 ? 10_000 : m.maxSlippageBps;
-        uint256 floor = oracle.quote(intent.tokenIn, intent.tokenOut, intent.amountIn) * (10_000 - slip) / 10_000;
-        if (intent.minAmountOut < floor) return (RejectCode.SLIPPAGE, buy);
-        return (RejectCode.NONE, buy);
+        return policy.check(address(this), intent, ledger(intent.agentNode));
     }
 
     // ---------------------------------------------------------------- owner and agent operations
@@ -248,7 +222,7 @@ contract AxionAccount is IUnlockCallback {
 
     /// @notice ERC-1271 with the owner's SLH-DSA key, under its own signing context.
     function isValidSignature(bytes32 hash, bytes calldata signature) external view returns (bytes4) {
-        return SlhDsaSha2_128s.verify(ownerKey, ERC1271_CONTEXT, abi.encodePacked(hash), signature)
+        return verifier.verify(ownerKey, ERC1271_CONTEXT, abi.encodePacked(hash), signature)
             ? bytes4(0x1626ba7e)
             : bytes4(0xffffffff);
     }
@@ -278,12 +252,6 @@ contract AxionAccount is IUnlockCallback {
     {
         return
             _typed(keccak256(abi.encode(AGENT_REPORT_TYPEHASH, agentNode, keccak256(bytes(lastAction)), pause, nonce)));
-    }
-
-    function mandateOf(bytes32 agentNode) public view returns (Mandate memory) {
-        bytes memory raw = resolver.data(agentNode, AxionKeys.POLICY);
-        if (raw.length == 0) revert NoMandate(agentNode);
-        return abi.decode(raw, (Mandate));
     }
 
     /// @notice The agent's counters with the day and hour already rolled over.
@@ -353,7 +321,7 @@ contract AxionAccount is IUnlockCallback {
     }
 
     function _verify(bytes32 publicKey, bytes32 digest, bytes calldata signature) internal view {
-        if (!SlhDsaSha2_128s.verify(publicKey, INTENT_CONTEXT, abi.encodePacked(digest), signature)) {
+        if (!verifier.verify(publicKey, INTENT_CONTEXT, abi.encodePacked(digest), signature)) {
             revert BadSignature();
         }
     }
@@ -379,13 +347,6 @@ contract AxionAccount is IUnlockCallback {
 
     function _typed(bytes32 structHash) internal view returns (bytes32) {
         return keccak256(abi.encodePacked("\x19\x01", DOMAIN_SEPARATOR(), structHash));
-    }
-
-    function _listed(address[] memory tokens, address token) internal pure returns (bool) {
-        for (uint256 i; i < tokens.length; ++i) {
-            if (tokens[i] == token) return true;
-        }
-        return false;
     }
 
     function _transfer(address token, address to, uint256 amount) internal {

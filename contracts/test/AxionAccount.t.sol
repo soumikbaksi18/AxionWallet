@@ -7,7 +7,7 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 
 import {AxionAccount} from "../src/AxionAccount.sol";
-import {AxionKeys, Call, Intent, Mandate, RejectCode} from "../src/AxionTypes.sol";
+import {AxionKeys, Call, Intent, Ledger, Mandate, RejectCode} from "../src/AxionTypes.sol";
 import {AxionFixture} from "./utils/AxionFixture.sol";
 
 contract AxionAccountTest is AxionFixture {
@@ -68,7 +68,7 @@ contract AxionAccountTest is AxionFixture {
         (uint256 u2, uint256 w2) = _balances();
         assertEq(u - u2, 25e6);
         assertGe(w2 - w, i.minAmountOut);
-        AxionAccount.Ledger memory l = account.ledger(agentNode);
+        Ledger memory l = account.ledger(agentNode);
         assertEq(l.spentToday, 25e6);
         assertEq(l.deployed, 25e6);
         assertEq(l.actionsThisHour, 1);
@@ -89,7 +89,7 @@ contract AxionAccountTest is AxionFixture {
 
         Intent memory s = sellIntent(0.01e18);
         assertTrue(account.execute(s, key, sign(agent, s)));
-        AxionAccount.Ledger memory l = account.ledger(agentNode);
+        Ledger memory l = account.ledger(agentNode);
         assertEq(l.spentToday, 50e6, "sells do not refund the daily cap");
         assertLt(l.deployed, 50e6 - 29e6, "sells reduce exposure");
 

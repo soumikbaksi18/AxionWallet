@@ -14,6 +14,8 @@ import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 
 import {AxionAccount} from "../src/AxionAccount.sol";
 import {AxionFactory} from "../src/AxionFactory.sol";
+import {SlhDsaVerifier} from "../src/SlhDsaVerifier.sol";
+import {AxionPolicy} from "../src/AxionPolicy.sol";
 import {AxionResolver} from "../src/AxionResolver.sol";
 import {IAxionOracle} from "../src/interfaces/IAxionOracle.sol";
 import {FeedOracle} from "../src/oracles/FeedOracle.sol";
@@ -49,6 +51,8 @@ contract DeployLocal is Script {
     TestENS internal ens;
     bytes32 internal rootNode;
     AxionResolver internal resolver;
+    SlhDsaVerifier internal verifier;
+    AxionPolicy internal policy;
     AxionAccount internal implementation;
     AxionFactory internal factory;
     PoolKey internal key;
@@ -87,7 +91,9 @@ contract DeployLocal is Script {
         bytes32 ethNode = ens.setSubnodeOwner(bytes32(0), keccak256("eth"), msg.sender);
         rootNode = keccak256(abi.encodePacked(ethNode, keccak256("axion")));
         resolver = new AxionResolver(ens);
-        implementation = new AxionAccount(manager, ens, resolver, IAxionOracle(address(oracle)));
+        verifier = new SlhDsaVerifier();
+        policy = new AxionPolicy(resolver, IAxionOracle(address(oracle)));
+        implementation = new AxionAccount(manager, ens, resolver, policy, verifier);
         factory = new AxionFactory(address(implementation), ens, address(resolver), rootNode);
         ens.setSubnodeOwner(ethNode, keccak256("axion"), address(factory));
     }
@@ -107,6 +113,8 @@ contract DeployLocal is Script {
         vm.serializeString(o, "rootName", "axion.eth");
         vm.serializeBytes32(o, "rootNode", rootNode);
         vm.serializeAddress(o, "resolver", address(resolver));
+        vm.serializeAddress(o, "verifier", address(verifier));
+        vm.serializeAddress(o, "policy", address(policy));
         vm.serializeAddress(o, "implementation", address(implementation));
         vm.serializeAddress(o, "factory", address(factory));
         vm.serializeBool(o, "mintableTokens", true);
@@ -153,11 +161,8 @@ contract DeployLocal is Script {
         weth.approve(lpRouter, type(uint256).max);
         // L = sqrt(x * y) for x USDC and y WETH; ~$250k each side.
         uint256 liquidity = Math.sqrt(250_000e6 * Math.mulDiv(250_000e6, 1e18, usdcPerWeth));
-        ILiquidityRouter(lpRouter)
-            .modifyLiquidity(
-                key,
-                ModifyLiquidityParams(TickMath.minUsableTick(60), TickMath.maxUsableTick(60), int256(liquidity), 0),
-                ""
-            );
+        ILiquidityRouter(lpRouter).modifyLiquidity(
+            key, ModifyLiquidityParams(TickMath.minUsableTick(60), TickMath.maxUsableTick(60), int256(liquidity), 0), ""
+        );
     }
 }
