@@ -40,9 +40,10 @@ import {
 } from 'viem';
 import { normalize } from 'viem/ens';
 import type { Database } from '../db/database.js';
-import { chainEvents, indexerState } from '../db/schema.js';
+import { chainEvents } from '../db/schema.js';
 import { ChainService } from './chain.service.js';
 import { isDeployed } from './chain-reads.js';
+import { Indexer } from './indexer.service.js';
 import { ScoreService } from './score.service.js';
 
 /** How many agent labels (`trader` … `trader-12`) the fleet view looks up. */
@@ -61,6 +62,7 @@ export class VerifyService {
   constructor(
     private readonly chain: ChainService,
     private readonly scores: ScoreService,
+    private readonly indexer: Indexer,
     @InjectDrizzle() private readonly db: Database,
   ) {}
 
@@ -209,17 +211,8 @@ export class VerifyService {
       /** ScoreBond's view of the agent: standing, the score in its challenge window, the fee it pays. */
       scoring: await this.scores.agent(node, owner),
       events: account ? await this.events(owner, node, d) : [],
-      history: account ? await this.history(block, BigInt(d.startBlock)) : null,
+      history: account ? await this.indexer.progress(block, BigInt(d.startBlock)) : null,
     };
-  }
-
-  private async history(head: bigint, start: bigint) {
-    const [row] = await this.db
-      .select({ next: indexerState.value })
-      .from(indexerState)
-      .where(eq(indexerState.key, 'block'));
-    const next = row ? BigInt(row.next) : start;
-    return { syncing: next <= head, indexedThrough: next ? (next - 1n).toString() : null };
   }
 
   /**

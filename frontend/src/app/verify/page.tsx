@@ -77,7 +77,7 @@ type Lookup = {
   };
   scoring?: Scoring | null;
   events?: AgentEvent[];
-  history?: { syncing: boolean };
+  history?: { enabled: boolean; syncing: boolean } | null;
 };
 
 type Failure = { kind: "not-found" | "invalid" | "offline" | "error"; name: string; message: string };
@@ -484,7 +484,9 @@ function Result({ r, onResolve }: { r: Lookup; onResolve: (name: string) => void
           <p className="p-5 text-[13.5px] leading-relaxed text-white/55">
             {r.history?.syncing
               ? "The event indexer is still catching up. Refresh this lookup to check for receipts."
-              : "No executed or rejected actions for this agent have been indexed."}
+              : r.history?.enabled === false
+                ? "On-chain action indexing is disabled on this server."
+                : "No executed or rejected actions for this agent have been indexed."}
           </p>
         )}
       </div>

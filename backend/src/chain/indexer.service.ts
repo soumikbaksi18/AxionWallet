@@ -168,6 +168,16 @@ export class Indexer implements OnModuleDestroy {
     return yes;
   }
 
+  /** The cursor points to the next block. Progress is evaluated at the lookup's observed head. */
+  async progress(head: bigint, start: bigint) {
+    const next = await this.cursor(start);
+    return {
+      enabled: this.wanted,
+      syncing: this.wanted && next <= head,
+      indexedThrough: next > start ? (next - 1n).toString() : null,
+    };
+  }
+
   private async cursor(start: bigint): Promise<bigint> {
     const [row] = await this.db
       .select()
